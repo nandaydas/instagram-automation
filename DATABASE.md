@@ -36,11 +36,11 @@ All tables use `uuid` primary keys (`gen_random_uuid()`), `timestamptz` timestam
 
 | Table | Purpose | Key Columns |
 |---|---|---|
-| `automations` | Top-level automation definition | `id`, `workspace_id`, `instagram_account_id`, `name`, `description`, `status` (`draft`, `active`, `paused`, `archived`), `trigger_type` (`post_comment`, `reel_comment`, `dm_received`, `dm_keyword`, `story_reply`, `story_mention`), `simple_config (jsonb)`, `published_version_id`, `stats_executions`, `stats_success`, `stats_failures`, `is_demo` |
+| `automations` | Top-level automation definition | `id`, `workspace_id`, `instagram_account_id`, `name`, `description`, `status` (`draft`, `active`, `paused`, `archived`), `trigger_type` (`post_comment`, `reel_comment`, `dm_received`, `dm_keyword`, `story_reply`, `story_mention`), `simple_config (jsonb)`, `published_version_id`, `stats_executions`, `stats_success`, `stats_failures` |
 | `automation_versions` | Draft & published React Flow graph snapshots | `id`, `automation_id`, `workspace_id`, `version_number`, `status` (`draft`, `published`, `archived`), `nodes (jsonb)`, `edges (jsonb)`, `viewport (jsonb)`, `validation_errors (jsonb)`, `created_by` |
 | `automation_triggers` | Normalized fast-lookup trigger index for incoming webhook matching | `id`, `automation_id`, `workspace_id`, `instagram_account_id`, `trigger_type`, `match_mode` (`any`, `all`, `exact`, `contains`), `keywords (text[])`, `excluded_keywords (text[])`, `case_sensitive`, `target_media_id`, `is_active` |
-| `webhook_events` | Durable incoming Meta / Demo webhook queue + dedupe log | `id`, `workspace_id`, `instagram_account_id`, `ig_account_external_id`, `event_type`, `external_event_id`, `payload (jsonb)`, `normalized_event (jsonb)`, `status` (`pending`, `processing`, `processed`, `ignored`, `failed`), `attempts`, `error_message`, `processed_at`, `is_demo` |
-| `automation_executions` | Per-trigger execution audit trail & idempotency record | `id`, `workspace_id`, `automation_id`, `automation_version_id`, `webhook_event_id`, `instagram_account_id`, `contact_id`, `trigger_type`, `external_target_id` (`comment_id` or `mid`), `status` (`queued`, `running`, `succeeded`, `skipped`, `failed`), `actions_taken (jsonb)`, `error_code`, `error_message`, `duration_ms`, `is_demo` |
+| `webhook_events` | Durable incoming Meta webhook queue + dedupe log | `id`, `workspace_id`, `instagram_account_id`, `ig_account_external_id`, `event_type`, `external_event_id`, `payload (jsonb)`, `normalized_event (jsonb)`, `status` (`pending`, `processing`, `processed`, `ignored`, `failed`), `attempts`, `error_message`, `processed_at` |
+| `automation_executions` | Per-trigger execution audit trail & idempotency record | `id`, `workspace_id`, `automation_id`, `automation_version_id`, `webhook_event_id`, `instagram_account_id`, `contact_id`, `trigger_type`, `external_target_id` (`comment_id` or `mid`), `status` (`queued`, `running`, `succeeded`, `skipped`, `failed`), `actions_taken (jsonb)`, `error_code`, `error_message`, `duration_ms` |
 
 ---
 
@@ -48,12 +48,12 @@ All tables use `uuid` primary keys (`gen_random_uuid()`), `timestamptz` timestam
 
 | Table | Purpose | Key Columns |
 |---|---|---|
-| `contacts` | Instagram users who interacted with the workspace | `id`, `workspace_id`, `instagram_account_id`, `ig_user_id`, `username`, `display_name`, `profile_pic_url`, `email`, `phone`, `notes`, `custom_fields (jsonb)`, `source_automation_id`, `first_interaction_at`, `last_interaction_at`, `is_demo` |
+| `contacts` | Instagram users who interacted with the workspace | `id`, `workspace_id`, `instagram_account_id`, `ig_user_id`, `username`, `display_name`, `profile_pic_url`, `email`, `phone`, `notes`, `custom_fields (jsonb)`, `source_automation_id`, `first_interaction_at`, `last_interaction_at` |
 | `tags` | Workspace-scoped CRM tags | `id`, `workspace_id`, `name`, `color`, `created_at` |
 | `contact_tags` | Many-to-many contact <-> tag assignments | `contact_id`, `tag_id`, `workspace_id`, `created_at` |
-| `leads` | Captured lead records linked to contacts & source automations | `id`, `workspace_id`, `contact_id`, `automation_id`, `email`, `phone`, `full_name`, `metadata (jsonb)`, `captured_at`, `is_demo` |
-| `conversations` | 1:1 DM thread per `(instagram_account_id, contact_id)` | `id`, `workspace_id`, `instagram_account_id`, `contact_id`, `last_message_preview`, `last_message_at`, `unread_count`, `window_expires_at`, `status` (`open`, `resolved`, `archived`), `is_demo` |
-| `conversation_messages` | Individual inbound/outbound DMs & private replies | `id`, `workspace_id`, `conversation_id`, `external_message_id`, `direction` (`inbound`, `outbound`), `message_type` (`text`, `private_reply`, `story_reply`, `story_mention`, `media`), `body`, `metadata (jsonb)`, `automation_id`, `sent_by_user_id`, `status` (`queued`, `sent`, `delivered`, `failed`), `sent_at`, `is_demo` |
+| `leads` | Captured lead records linked to contacts & source automations | `id`, `workspace_id`, `contact_id`, `automation_id`, `email`, `phone`, `full_name`, `metadata (jsonb)`, `captured_at` |
+| `conversations` | 1:1 DM thread per `(instagram_account_id, contact_id)` | `id`, `workspace_id`, `instagram_account_id`, `contact_id`, `last_message_preview`, `last_message_at`, `unread_count`, `window_expires_at`, `status` (`open`, `resolved`, `archived`) |
+| `conversation_messages` | Individual inbound/outbound DMs & private replies | `id`, `workspace_id`, `conversation_id`, `external_message_id`, `direction` (`inbound`, `outbound`), `message_type` (`text`, `private_reply`, `story_reply`, `story_mention`, `media`), `body`, `metadata (jsonb)`, `automation_id`, `sent_by_user_id`, `status` (`queued`, `sent`, `delivered`, `failed`), `sent_at` |
 
 ---
 
@@ -62,7 +62,7 @@ All tables use `uuid` primary keys (`gen_random_uuid()`), `timestamptz` timestam
 | Table | Purpose | Key Columns |
 |---|---|---|
 | `tracked_links` | Short redirect links embedded in automated DMs | `id`, `workspace_id`, `automation_id`, `short_code (unique)`, `destination_url`, `title`, `click_count`, `is_active` |
-| `link_clicks` | Click event records for CTR analytics | `id`, `workspace_id`, `tracked_link_id`, `automation_id`, `contact_id`, `referer`, `user_agent_hash`, `clicked_at`, `is_demo` |
+| `link_clicks` | Click event records for CTR analytics | `id`, `workspace_id`, `tracked_link_id`, `automation_id`, `contact_id`, `referer`, `user_agent_hash`, `clicked_at` |
 | `ai_settings` | Per-workspace Gemini AI configuration | `id`, `workspace_id (unique)`, `enabled`, `provider` (`gemini`), `model`, `tone` (`professional`, `friendly`, `concise`, `playful`), `system_instructions`, `fallback_message`, `max_context_messages`, `updated_by` |
 | `ai_knowledge` | Business knowledge base & FAQ entries | `id`, `workspace_id`, `title`, `category` (`faq`, `product`, `policy`, `general`), `content`, `is_active` |
 | `notifications` | In-app workspace alerts (token expiry, failed runs, new leads) | `id`, `workspace_id`, `user_id`, `type`, `title`, `message`, `read_at` |

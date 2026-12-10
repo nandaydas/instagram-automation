@@ -2,6 +2,8 @@
   "name": "socialflow",
   "private": true,
   "version": "0.1.0",
+  "description": "Open-source multi-tenant Instagram automation SaaS (Comment-to-DM, DM keywords, visual workflow builder, CRM, analytics, and optional Gemini AI) built with React, Vite, TypeScript, and Supabase.",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",

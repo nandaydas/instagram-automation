@@ -31,42 +31,42 @@ src/
   components/
     ui/                 # shadcn/ui primitives (Button, Card, Dialog, Input, etc.)
     layout/             # AppShell, Sidebar, Topbar, WorkspaceSwitcher, ThemeToggle
-    dashboard/          # Overview KPI cards, recent activity feed, demo simulator banner
-    automations/        # Simple Automation form, list table, execution logs drawer
+    dashboard/          # Overview KPI cards & recent activity feed
+    automations/        # Simple Automation form (with Button/Text preview), rules list, execution logs
     workflow-builder/   # React Flow editor, custom nodes, inspector panel, validator
     inbox/              # Conversation list, thread view, composer, contact sidebar
     contacts/           # CRM table, tags manager, contact detail drawer, CSV export
-    analytics/          # Filter bar, Recharts/SVG charts, CTR & execution metrics
+    analytics/          # Filter bar, charts, CTR & execution metrics
   pages/
-    auth/               # Login, Register, ForgotPassword, ResetPassword
+    auth/               # Login (Google OAuth)
     dashboard/          # OverviewPage
-    automations/        # AutomationsPage, AutomationDetailPage, WorkflowBuilderPage
+    automations/        # AutomationsPage, WorkflowBuilderPage
     inbox/              # InboxPage
     contacts/           # ContactsPage
     analytics/          # AnalyticsPage
+    legal/              # PrivacyPolicyPage, DataDeletionPage
     settings/           # SettingsPage, InstagramAccountsPage, AiAssistantPage
     oauth/              # InstagramOAuthCallbackPage
   modules/
-    auth/               # Supabase Auth service, session hooks
-    workspaces/         # Workspace CRUD, members, RBAC permissions
-    instagram/          # Connected accounts, media sync, OAuth trigger, Demo simulator
-    automations/        # Pure matching/evaluation engine, CRUD, tracked links
+    auth/               # Supabase Auth service (Google OAuth), session hooks
+    workspaces/         # Workspace CRUD, members, RBAC permissions (auto-provisioned per IG account)
+    instagram/          # Connected accounts, media & comment sync, OAuth trigger
+    automations/        # Pure matching/evaluation & message/button builder engine, CRUD, tracked links
     messaging/          # Conversations, messages, 24h window eligibility checks
     contacts/           # Contacts, tags, leads, notes, CSV serialization
     ai/                 # AI settings, knowledge/FAQ management, Edge Function client
     analytics/          # Aggregation queries & date/account/automation filters
-    demo/               # Strictly isolated development-only simulator (`is_demo = true`)
   hooks/                # Reusable UI/data hooks (useDebounce, useToast, etc.)
-  lib/                  # supabaseClient, queryClient, env validation, cn utility
-  types/                # Shared domain types, Database types, Workflow JSON schema
-  utils/                # Date formatting, CSV export, URL validation, safe error mapping
+  lib/                  # supabaseClient, queryClient, env validation, edgeFunctionError, utils
+  types/                # Shared domain types, Workflow JSON schema
+  utils/                # Exported shared formatting/validation helpers
 
 supabase/
   config.toml           # Supabase project & Edge Function configuration
   migrations/           # Ordered PostgreSQL SQL migrations with RLS & indexes
-  seed.sql              # Optional reference data
+  seed.sql              # Production seed placeholder
   functions/
-    _shared/            # Shared Deno modules: crypto, metaApi, automationEngine, cors, supabaseAdmin
+    _shared/            # Shared Deno modules: crypto, metaApi, automationMatcher, aiProvider, cors, supabaseAdmin
     instagram-oauth/
     instagram-webhook/
     automation-executor/
@@ -80,15 +80,14 @@ tests/                  # Vitest unit & integration tests
 
 ## 3. Official Meta Instagram API Specification
 
-SocialFlow uses **only official Meta APIs** under the **Instagram API with Instagram Login** flow (`graph.instagram.com` & `api.instagram.com`). No unofficial endpoints, password login, scraping, or browser automation are ever used.
+SocialFlow uses **only official Meta APIs** under the **Instagram API with Instagram Login** flow (`graph.instagram.com` & `api.instagram.com`), with optional backward-compatible **Meta Unified Login** (`facebook.com/.../dialog/oauth` & `graph.facebook.com`) when `META_LOGIN_CONFIG_ID` is configured. No unofficial endpoints, password login, scraping, or browser automation are ever used.
 
 ### 3.1 Permissions & Scopes (Current Instagram Login)
 
 Deprecated short names (`business_basic`, `business_manage_comments`, etc.) are NOT used. We request:
 - `instagram_business_basic` — Profile, account info, and media reading.
 - `instagram_business_manage_comments` — Reading comments and posting public comment replies.
-- `instagram_business_manage_messages` — Private comment replies, incoming DMs, story replies/mentions, and sending DMs.
-- `instagram_business_manage_insights` — Optional media/story insights.
+- `instagram_business_manage_messages` — Private comment replies, incoming DMs, story replies/mentions, and sending DMs (text and `web_url` Button Templates).
 
 ### 3.2 OAuth & Token Lifecycle
 
@@ -107,25 +106,25 @@ Deprecated short names (`business_basic`, `business_manage_comments`, etc.) are 
 5. **Token Storage**:
    - Tokens are encrypted at rest inside `instagram_accounts.encrypted_access_token` using AES-256-GCM (`TOKEN_ENCRYPTION_KEY` Edge Function secret) before writing to PostgreSQL. Frontend clients never read `encrypted_access_token` (enforced via column/view separation or explicit RPC/Edge Function sanitization).
 
-### 3.3 Core Graph API Endpoints (`META_GRAPH_API_VERSION`, default `v26.0`)
+### 3.3 Core Graph API Endpoints (`META_GRAPH_API_VERSION`, default `v27.0`)
 
 - **Account Info**: `GET https://graph.instagram.com/{v}/me?fields=id,user_id,username,name,account_type,profile_picture_url,followers_count,media_count`
-- **Media List (Posts & Reels)**: `GET https://graph.instagram.com/{v}/me/media?fields=id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp`
-- **Comment Retrieval**: `GET https://graph.instagram.com/{v}/{media-id}/comments?fields=id,from,text,timestamp,like_count,parent_id`
+- **Media List & Single Media**: `GET https://graph.instagram.com/{v}/me/media` and `GET https://graph.instagram.com/{v}/{media-id}`
+- **Comment Retrieval**: `GET https://graph.instagram.com/{v}/{media-id}/comments?fields=id,text,username,timestamp,from`
 - **Public Comment Reply**: `POST https://graph.instagram.com/{v}/{comment-id}/replies`
 - **Private Comment Reply (Comment-to-DM)**:
   - `POST https://graph.instagram.com/{v}/{ig-user-id}/messages`
-  - Body: `{ "recipient": { "comment_id": "<COMMENT_ID>" }, "message": { "text": "..." } }`
-  - Rules enforced: **7-day window** from comment timestamp; **one-shot limit** (at most 1 private reply per `comment_id`, tracked in `automation_executions` / `contacts`).
+  - Body: `{ "recipient": { "comment_id": "<COMMENT_ID>" }, "message": { "text": "..." } }` or Meta `button` template (`web_url`) with automatic fallback to formatted spaced text.
+  - Rules enforced: **7-day window** from comment timestamp; **one-shot limit** (at most 1 private reply per `comment_id`, tracked in `automation_executions`).
 - **Direct Message Reply**:
   - `POST https://graph.instagram.com/{v}/{ig-user-id}/messages`
-  - Body: `{ "recipient": { "id": "<IGSID>" }, "message": { "text": "..." } }`
+  - Body: `{ "recipient": { "id": "<IGSID>" }, "message": ... }` (text or Button Template).
   - Rules enforced: **24-hour customer care window** from last incoming user message (`conversations.window_expires_at`).
 
 ### 3.4 Webhooks
 
 - **GET Verification**: Validates `hub.mode === "subscribe"` and `hub.verify_token === META_WEBHOOK_VERIFY_TOKEN`, returns `200` with `hub.challenge`.
-- **POST Signature Verification**: Reads raw request bytes, computes `HMAC-SHA256` with `META_APP_SECRET`, compares against `X-Hub-Signature-256` (`sha256=...`) using timing-safe comparison.
+- **POST Signature Verification**: Reads raw request bytes, computes `HMAC-SHA256` against configured secrets (`META_APP_SECRET`, `META_INSTAGRAM_APP_SECRET`), compares against `X-Hub-Signature-256` (`sha256=...`) using timing-safe comparison.
 - **Event Normalization & Deduplication**:
   - `changes` (`field: "comments"`): normalized to `comment_created` (`external_event_id = comment_id`).
   - `messaging` (`message` without `is_echo`):
@@ -142,8 +141,8 @@ Deprecated short names (`business_basic`, `business_manage_comments`, etc.) are 
 
 ## 4. Security & Multi-Tenancy Model
 
-1. **Workspace Isolation**: Every business entity carries `workspace_id`. PostgreSQL RLS enforces membership via `public.is_workspace_member(workspace_id)` and role checks via `public.has_workspace_role(workspace_id, roles)`.
-2. **Zero Privileged Secrets in Frontend**: Only `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_APP_URL`, and `VITE_DEMO_MODE_ENABLED` live in frontend env. Service-role keys, `META_APP_SECRET`, `TOKEN_ENCRYPTION_KEY`, and `GEMINI_API_KEY` reside strictly in Supabase Edge Function secrets.
-3. **Token Safety**: `instagram_accounts` separates encrypted token columns so frontend queries only receive masked/status metadata (`token_expires_at`, `token_status`, `username`), never ciphertext or plaintext tokens.
-4. **Demo Isolation**: Demo events and records carry `is_demo = true` (and `source = 'demo'`), clearly badged in the UI and filterable from live analytics.
-5. **AI Abstraction**: `supabase/functions/_shared/aiProvider.ts` defines an `AiProvider` interface with `GeminiProvider` and `FallbackProvider` so the platform operates cleanly even without `GEMINI_API_KEY`.
+1. **Workspace Isolation**: Every business entity carries `workspace_id`. Each connected Instagram account maps to a dedicated `@username` workspace, and PostgreSQL RLS enforces membership via `private.is_workspace_member(workspace_id)` and role checks via `private.has_workspace_role(workspace_id, roles)`.
+2. **Zero Privileged Secrets in Frontend**: Only `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (or legacy `VITE_SUPABASE_ANON_KEY`), and optional `VITE_APP_URL` live in frontend env. Service-role keys, Meta App Secrets, `TOKEN_ENCRYPTION_KEY`, and `GEMINI_API_KEY` reside strictly in Supabase Edge Function secrets.
+3. **Token Safety**: `instagram_account_secrets` isolates encrypted tokens with zero `authenticated`/`anon` grants so frontend queries only ever access non-sensitive account metadata (`token_expires_at`, `status`, `username`).
+4. **Live-Only Production Data**: Mock/demo generators and `is_demo` tables/columns were removed in migration `20261208000004_remove_demo_mode.sql`; only real verified webhook/API interactions are recorded.
+5. **AI Abstraction**: `supabase/functions/_shared/aiProvider.ts` defines an `AiProvider` interface with `GeminiAiProvider` and `FallbackAiProvider` so the platform operates cleanly even without `GEMINI_API_KEY`.
