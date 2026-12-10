@@ -1,0 +1,34 @@
+project_id = "socialflow"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public"]
+extra_search_path = ["public"]
+max_rows = 1000
+
+[db]
+port = 54322
+major_version = 17
+
+[auth]
+enabled = true
+site_url = "http://localhost:5173"
+additional_redirect_urls = ["http://localhost:5173/", "http://localhost:5173/oauth/instagram/callback"]
+enable_signup = true
+# Configure Google OAuth in Supabase Dashboard -> Authentication -> Providers -> Google
+
+[functions.instagram-oauth]
+verify_jwt = false
+
+[functions.instagram-webhook]
+verify_jwt = false
+
+[functions.automation-executor]
+verify_jwt = false
+
+[functions.ai-reply]
+verify_jwt = false
+
+[functions.track-redirect]
+verify_jwt = false
