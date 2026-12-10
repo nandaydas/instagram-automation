@@ -59,8 +59,10 @@ export function AutomationsPage() {
   const [execFilter, setExecFilter] = React.useState('all')
   const [dialogOpen, setDialogOpen] = React.useState(false)
   const [editing, setEditing] = React.useState<Automation | null>(null)
-  const [syncingComments, setSyncingComments] = React.useState(false)
-  const [lastSync, setLastSync] = React.useState<CommentSyncResult | null>(null)
+  const [syncingAutomationId, setSyncingAutomationId] = React.useState<string | null>(null)
+  const [lastSync, setLastSync] = React.useState<
+    (CommentSyncResult & { automationName: string }) | null
+  >(null)
 
   const accountsQuery = useQuery({
     queryKey: ['instagram-accounts', activeWorkspace?.id],
@@ -154,51 +156,17 @@ export function AutomationsPage() {
           </p>
         </div>
         {canEdit ? (
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={accounts.length === 0 || syncingComments}
-              onClick={async () => {
-                if (!activeWorkspace) return
-                setSyncingComments(true)
-                try {
-                  const res = await syncRecentComments(activeWorkspace.id)
-                  setLastSync(res)
-                  await refresh()
-                  toast({
-                    title: `Scanned ${res.scannedMedia} posts (${res.totalCommentsSeen} comments found)`,
-                    description: `${res.queued} queued, ${res.executed} triggered.`,
-                    variant: res.executed > 0 ? 'success' : 'default',
-                  })
-                } catch (err) {
-                  toast({
-                    title: 'Comment sync failed',
-                    description: safeErrorMessage(err),
-                    variant: 'error',
-                  })
-                } finally {
-                  setSyncingComments(false)
-                }
-              }}
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${syncingComments ? 'animate-spin' : ''}`}
-              />
-              {syncingComments ? 'Checking...' : 'Check Recent Comments'}
-            </Button>
-            <Button
-              size="sm"
-              disabled={accounts.length === 0}
-              onClick={() => {
-                setEditing(null)
-                setDialogOpen(true)
-              }}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              New Automation
-            </Button>
-          </div>
+          <Button
+            size="sm"
+            disabled={accounts.length === 0}
+            onClick={() => {
+              setEditing(null)
+              setDialogOpen(true)
+            }}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New Automation
+          </Button>
         ) : null}
       </div>
 
@@ -207,9 +175,9 @@ export function AutomationsPage() {
           <CardContent className="space-y-2 p-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold">
-                Last Comment Sync: {lastSync.scannedMedia} posts scanned ·{' '}
-                {lastSync.totalCommentsSeen} comments fetched · {lastSync.queued}{' '}
-                queued · {lastSync.executed} triggered
+                Comment Sync ({lastSync.automationName}): {lastSync.scannedMedia}{' '}
+                post(s) scanned · {lastSync.totalCommentsSeen} comments fetched ·{' '}
+                {lastSync.queued} queued · {lastSync.executed} triggered
               </span>
               <span className="text-muted-foreground">
                 Skipped: {lastSync.skippedSelf} self · {lastSync.skippedReplies}{' '}
@@ -334,6 +302,50 @@ export function AutomationsPage() {
                     </div>
 
                     <div className="flex items-center gap-2">
+                      {canEdit && auto.trigger_type.includes('comment') ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={syncingAutomationId === auto.id}
+                          onClick={async () => {
+                            if (!activeWorkspace) return
+                            setSyncingAutomationId(auto.id)
+                            try {
+                              const res = await syncRecentComments(
+                                activeWorkspace.id,
+                                auto.id,
+                              )
+                              setLastSync({ ...res, automationName: auto.name })
+                              await refresh()
+                              toast({
+                                title: `Synced "${auto.name}"`,
+                                description: `${res.scannedMedia} post(s) scanned, ${res.totalCommentsSeen} comment(s) fetched, ${res.executed} triggered.`,
+                                variant: res.executed > 0 ? 'success' : 'default',
+                              })
+                            } catch (err) {
+                              toast({
+                                title: 'Comment sync failed',
+                                description: safeErrorMessage(err),
+                                variant: 'error',
+                              })
+                            } finally {
+                              setSyncingAutomationId(null)
+                            }
+                          }}
+                          title={
+                            auto.simple_config.targetMediaId
+                              ? 'Sync comments for this specific post/reel'
+                              : 'Sync recent comments for this automation'
+                          }
+                        >
+                          <RefreshCw
+                            className={`h-3.5 w-3.5 ${
+                              syncingAutomationId === auto.id ? 'animate-spin' : ''
+                            }`}
+                          />
+                          Sync
+                        </Button>
+                      ) : null}
                       {canEdit ? (
                         <Switch
                           checked={auto.status === 'active'}

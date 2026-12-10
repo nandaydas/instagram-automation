@@ -232,6 +232,12 @@ export function InboxPage() {
                 <div className="flex-1 space-y-3 overflow-y-auto p-4">
                   {(messagesQuery.data ?? []).map((msg) => {
                     const isOutbound = msg.direction === 'outbound'
+                    const linkButton =
+                      msg.metadata &&
+                      typeof msg.metadata.linkButton === 'object' &&
+                      msg.metadata.linkButton !== null
+                        ? (msg.metadata.linkButton as { title?: string; url?: string })
+                        : null
                     return (
                       <div
                         key={msg.id}
@@ -240,13 +246,27 @@ export function InboxPage() {
                         }`}
                       >
                         <div
-                          className={`max-w-[78%] rounded-lg px-3.5 py-2 text-xs ${
+                          className={`max-w-[78%] overflow-hidden rounded-lg text-xs ${
                             isOutbound
                               ? 'bg-primary text-primary-foreground'
                               : 'border bg-muted'
                           }`}
                         >
-                          <p className="whitespace-pre-wrap">{msg.body}</p>
+                          <p className="whitespace-pre-wrap px-3.5 py-2">{msg.body}</p>
+                          {linkButton?.url ? (
+                            <a
+                              href={linkButton.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className={`block border-t px-3.5 py-1.5 text-center font-medium underline-offset-2 hover:underline ${
+                                isOutbound
+                                  ? 'border-primary-foreground/20 bg-primary-foreground/10 text-primary-foreground'
+                                  : 'bg-background text-primary'
+                              }`}
+                            >
+                              {linkButton.title || 'Open Link'}
+                            </a>
+                          ) : null}
                         </div>
                         <span className="mt-1 text-[10px] text-muted-foreground">
                           {msg.message_type === 'private_reply'

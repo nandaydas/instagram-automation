@@ -134,9 +134,11 @@ export interface CommentSyncResult {
 
 export async function syncRecentComments(
   workspaceId: string,
+  automationId?: string,
 ): Promise<CommentSyncResult> {
   return invokeOAuthFunction({
     action: 'sync_comments',
     workspaceId,
+    ...(automationId ? { automationId } : {}),
   })
 }

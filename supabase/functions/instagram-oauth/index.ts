@@ -8,6 +8,7 @@ import {
   fetchInstagramMedia,
   fetchInstagramProfile,
   fetchMediaComments,
+  fetchSingleMedia,
   fetchUnifiedInstagramAccounts,
   INSTAGRAM_LOGIN_SCOPES,
   type MetaAuthMode,
@@ -576,14 +577,66 @@ Deno.serve(async (req) => {
           'admin',
           'editor',
         ])
-        const { data: accounts } = await admin
-          .from('instagram_accounts')
-          .select('*')
-          .eq('workspace_id', workspaceId)
-          .eq('status', 'connected')
+        const automationId = body.automationId ? String(body.automationId) : null
 
-        if (!accounts || accounts.length === 0) {
-          return jsonResponse({ scannedMedia: 0, queued: 0, executed: 0 })
+        let targetAccounts: Array<Record<string, unknown>> = []
+        let targetMediaId: string | null = null
+
+        if (automationId) {
+          const { data: automation } = await admin
+            .from('automations')
+            .select('id, instagram_account_id, simple_config')
+            .eq('id', automationId)
+            .eq('workspace_id', workspaceId)
+            .maybeSingle()
+
+          if (!automation) {
+            return errorResponse('Automation not found', 404)
+          }
+
+          const simpleConfig = (automation.simple_config ?? {}) as Record<
+            string,
+            unknown
+          >
+          targetMediaId = simpleConfig.targetMediaId
+            ? String(simpleConfig.targetMediaId).trim() || null
+            : null
+
+          const { data: acc } = await admin
+            .from('instagram_accounts')
+            .select('*')
+            .eq('id', automation.instagram_account_id)
+            .eq('workspace_id', workspaceId)
+            .eq('status', 'connected')
+            .maybeSingle()
+
+          if (!acc) {
+            return errorResponse(
+              'Connected Instagram account not found for this automation',
+              400,
+            )
+          }
+          targetAccounts = [acc]
+        } else {
+          const { data: accounts } = await admin
+            .from('instagram_accounts')
+            .select('*')
+            .eq('workspace_id', workspaceId)
+            .eq('status', 'connected')
+          targetAccounts = accounts ?? []
+        }
+
+        if (targetAccounts.length === 0) {
+          return jsonResponse({
+            scannedMedia: 0,
+            totalCommentsSeen: 0,
+            skippedSelf: 0,
+            skippedReplies: 0,
+            skippedDuplicate: 0,
+            queued: 0,
+            executed: 0,
+            mediaDebug: [],
+          })
         }
 
         const supabaseUrl = Deno.env.get('SUPABASE_URL')?.replace(/\/+$/, '') ?? ''
@@ -604,15 +657,17 @@ Deno.serve(async (req) => {
           sampleTexts: string[]
         }> = []
 
-        for (const account of accounts) {
-          const mode = getAccountMode(account)
-          const token = await getDecryptedAccountToken(admin, account.id)
-          const mediaItems = await fetchInstagramMedia(
-            token,
-            25,
-            mode,
-            account.ig_user_id,
-          )
+        for (const account of targetAccounts) {
+          const mode = getAccountMode(account as { account_type?: string | null })
+          const token = await getDecryptedAccountToken(admin, String(account.id))
+          const mediaItems = targetMediaId
+            ? [await fetchSingleMedia(token, targetMediaId, mode)]
+            : await fetchInstagramMedia(
+                token,
+                automationId ? 10 : 25,
+                mode,
+                String(account.ig_user_id),
+              )
 
           for (const item of mediaItems) {
             const mediaId = String(item.id ?? '')
@@ -654,10 +709,11 @@ Deno.serve(async (req) => {
                   ? String(c.username)
                   : null
               const isSelf =
-                fromId === account.ig_user_id ||
-                fromId === account.ig_scoped_id ||
+                fromId === String(account.ig_user_id) ||
+                fromId === String(account.ig_scoped_id ?? '') ||
                 (fromUsername &&
-                  fromUsername.toLowerCase() === account.username.toLowerCase())
+                  fromUsername.toLowerCase() ===
+                    String(account.username).toLowerCase())
 
               if (isSelf) {
                 skippedSelf += 1

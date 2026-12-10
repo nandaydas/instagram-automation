@@ -71,6 +71,8 @@ export interface InstagramAccount {
   updated_at: string
 }
 
+export type LinkDisplayStyle = 'button' | 'text'
+
 export interface SimpleAutomationConfig {
   keywords: string[]
   excludedKeywords: string[]
@@ -82,6 +84,8 @@ export interface SimpleAutomationConfig {
   trackedUrl?: string
   trackedLinkId?: string
   trackedShortCode?: string
+  linkStyle?: LinkDisplayStyle
+  linkButtonText?: string
   useAiReply?: boolean
   captureLead?: boolean
   tagNames?: string[]

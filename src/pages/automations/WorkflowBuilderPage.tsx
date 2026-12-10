@@ -104,13 +104,23 @@ const PALETTE_ITEMS: Array<{
     type: 'private_reply',
     label: 'Private Comment Reply',
     icon: MessageSquare,
-    defaultConfig: { message: 'Hey @{{username}}! Here is your link: {{link}}', trackedUrl: '' },
+    defaultConfig: {
+      message: 'Hey @{{username}}! Here is your link: {{link}}',
+      trackedUrl: '',
+      linkStyle: 'button',
+      linkButtonText: 'Open Link',
+    },
   },
   {
     type: 'send_dm',
     label: 'Send DM',
     icon: Send,
-    defaultConfig: { message: 'Thanks for messaging us, @{{username}}!', trackedUrl: '' },
+    defaultConfig: {
+      message: 'Thanks for messaging us, @{{username}}!',
+      trackedUrl: '',
+      linkStyle: 'button',
+      linkButtonText: 'Open Link',
+    },
   },
   {
     type: 'ai_response',
@@ -569,6 +579,52 @@ function BuilderCanvas() {
                         }
                       />
                     </div>
+                    {String(selectedNode.data.config.trackedUrl ?? '').trim() ? (
+                      <>
+                        <div className="space-y-1">
+                          <Label>Link Style</Label>
+                          <Select
+                            value={
+                              selectedNode.data.config.linkStyle === 'text'
+                                ? 'text'
+                                : 'button'
+                            }
+                            onValueChange={(v) =>
+                              updateSelectedNodeConfig('linkStyle', v)
+                            }
+                          >
+                            <SelectTrigger>
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="button">
+                                Interactive Button
+                              </SelectItem>
+                              <SelectItem value="text">
+                                Formatted Text (Spaced)
+                              </SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        {selectedNode.data.config.linkStyle !== 'text' ? (
+                          <div className="space-y-1">
+                            <Label>Button Label (max 20 chars)</Label>
+                            <Input
+                              maxLength={20}
+                              value={String(
+                                selectedNode.data.config.linkButtonText ?? 'Open Link',
+                              )}
+                              onChange={(e) =>
+                                updateSelectedNodeConfig(
+                                  'linkButtonText',
+                                  e.target.value,
+                                )
+                              }
+                            />
+                          </div>
+                        ) : null}
+                      </>
+                    ) : null}
                   </>
                 ) : null}
 

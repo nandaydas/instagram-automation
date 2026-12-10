@@ -71,6 +71,99 @@ export function isWithinTwentyFourHourMessagingWindow(
   return expiresMs > now.getTime()
 }
 
+export type LinkDisplayStyle = 'button' | 'text'
+
+export interface BuiltAutomationMessage {
+  text: string
+  fallbackText: string
+  button: { title: string; url: string } | null
+}
+
+function applyBasePlaceholders(
+  template: string,
+  vars: {
+    username?: string | null
+    displayName?: string | null
+    keyword?: string | null
+  },
+): string {
+  return template
+    .replaceAll('{{username}}', vars.username ?? 'there')
+    .replaceAll('{{name}}', vars.displayName ?? vars.username ?? 'there')
+    .replaceAll('{{keyword}}', vars.keyword ?? '')
+}
+
+function stripLinkPlaceholder(baseText: string): string {
+  return baseText
+    .replace(/[ \t]*(?:[:\-–—][ \t]*)?\{\{link\}\}(?=[ \t]*(?:\n|$))/g, '')
+    .replace(/[ \t]*\{\{link\}\}[ \t]*/g, ' ')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+function formatTextWithSpacedLink(baseText: string, trackedUrl: string): string {
+  if (!trackedUrl) {
+    return stripLinkPlaceholder(baseText)
+  }
+
+  let formatted = baseText
+  if (formatted.includes('{{link}}')) {
+    formatted = formatted.replace(/\n?[ \t]*\{\{link\}\}/g, `\n\n${trackedUrl}`)
+  } else if (formatted.trim()) {
+    formatted = `${formatted.trim()}\n\n${trackedUrl}`
+  } else {
+    formatted = trackedUrl
+  }
+
+  return formatted.replace(/\n{3,}/g, '\n\n').trim()
+}
+
+export function buildAutomationMessage(params: {
+  template: string
+  username?: string | null
+  displayName?: string | null
+  trackedUrl?: string | null
+  keyword?: string | null
+  linkStyle?: LinkDisplayStyle
+  linkButtonText?: string | null
+}): BuiltAutomationMessage {
+  const trackedUrl = (params.trackedUrl ?? '').trim()
+  const withVars = applyBasePlaceholders(params.template, params)
+  const fallbackText = formatTextWithSpacedLink(withVars, trackedUrl)
+
+  if (!trackedUrl) {
+    return {
+      text: fallbackText,
+      fallbackText,
+      button: null,
+    }
+  }
+
+  const style: LinkDisplayStyle = params.linkStyle ?? 'button'
+  if (style === 'text') {
+    return {
+      text: fallbackText,
+      fallbackText,
+      button: null,
+    }
+  }
+
+  const buttonText =
+    stripLinkPlaceholder(withVars) || 'Tap the button below to open your link:'
+  const buttonTitle =
+    (params.linkButtonText ?? '').trim().slice(0, 20) || 'Open Link'
+
+  return {
+    text: buttonText.slice(0, 640),
+    fallbackText,
+    button: {
+      title: buttonTitle,
+      url: trackedUrl,
+    },
+  }
+}
+
 export function interpolateTemplate(
   template: string,
   vars: {
@@ -80,10 +173,8 @@ export function interpolateTemplate(
     keyword?: string | null
   },
 ): string {
-  return template
-    .replaceAll('{{username}}', vars.username ?? 'there')
-    .replaceAll('{{name}}', vars.displayName ?? vars.username ?? 'there')
-    .replaceAll('{{link}}', vars.trackedUrl ?? '')
-    .replaceAll('{{keyword}}', vars.keyword ?? '')
-    .trim()
+  return formatTextWithSpacedLink(
+    applyBasePlaceholders(template, vars),
+    (vars.trackedUrl ?? '').trim(),
+  )
 }

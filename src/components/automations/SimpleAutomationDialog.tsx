@@ -7,10 +7,12 @@ import {
   createAutomation,
   updateAutomation,
 } from '@/modules/automations/automationService'
+import { buildAutomationMessage } from '@/modules/automations/matcher'
 import { fetchAccountMedia, type InstagramMediaItem } from '@/modules/instagram/instagramService'
 import type {
   Automation,
   InstagramAccount,
+  LinkDisplayStyle,
   MatchMode,
   TriggerType,
 } from '@/types/domain'
@@ -58,6 +60,11 @@ const automationSchema = z.object({
     .url('Enter a valid https:// URL')
     .optional()
     .or(z.literal('')),
+  linkStyle: z.enum(['button', 'text']),
+  linkButtonText: z
+    .string()
+    .max(20, 'Button label must be 20 characters or less')
+    .optional(),
   tagNamesRaw: z.string().optional(),
   captureLead: z.boolean(),
   useAiReply: z.boolean(),
@@ -110,6 +117,8 @@ export function SimpleAutomationDialog({
         'Hey @{{username}}! Here is the free guide you asked for: {{link}}',
       publicCommentReplyText: '',
       trackedUrl: '',
+      linkStyle: 'button',
+      linkButtonText: 'Open Link',
       tagNamesRaw: '',
       captureLead: false,
       useAiReply: false,
@@ -133,6 +142,8 @@ export function SimpleAutomationDialog({
         privateReplyText: editing.simple_config.privateReplyText ?? '',
         publicCommentReplyText: editing.simple_config.publicCommentReplyText ?? '',
         trackedUrl: editing.simple_config.trackedUrl ?? '',
+        linkStyle: editing.simple_config.linkStyle ?? 'button',
+        linkButtonText: editing.simple_config.linkButtonText ?? 'Open Link',
         tagNamesRaw: (editing.simple_config.tagNames ?? []).join(', '),
         captureLead: Boolean(editing.simple_config.captureLead),
         useAiReply: Boolean(editing.simple_config.useAiReply),
@@ -153,6 +164,8 @@ export function SimpleAutomationDialog({
           'Hey @{{username}}! Here is the free guide you asked for: {{link}}',
         publicCommentReplyText: '',
         trackedUrl: '',
+        linkStyle: 'button',
+        linkButtonText: 'Open Link',
         tagNamesRaw: '',
         captureLead: false,
         useAiReply: false,
@@ -163,6 +176,23 @@ export function SimpleAutomationDialog({
 
   const selectedAccountId = form.watch('instagramAccountId')
   const triggerType = form.watch('triggerType')
+  const watchedTrackedUrl = form.watch('trackedUrl')
+  const watchedLinkStyle = form.watch('linkStyle')
+  const watchedButtonText = form.watch('linkButtonText')
+  const watchedReplyText = form.watch('privateReplyText')
+
+  const dmPreview = React.useMemo(
+    () =>
+      buildAutomationMessage({
+        template: watchedReplyText || '',
+        username: 'alex',
+        keyword: 'GUIDE',
+        trackedUrl: watchedTrackedUrl?.trim() || '',
+        linkStyle: watchedLinkStyle,
+        linkButtonText: watchedButtonText,
+      }),
+    [watchedButtonText, watchedLinkStyle, watchedReplyText, watchedTrackedUrl],
+  )
 
   React.useEffect(() => {
     if (!open || !selectedAccountId) return
@@ -187,6 +217,8 @@ export function SimpleAutomationDialog({
         privateReplyText: values.privateReplyText.trim(),
         publicCommentReplyText: values.publicCommentReplyText?.trim() || '',
         trackedUrl: values.trackedUrl?.trim() || '',
+        linkStyle: values.linkStyle as LinkDisplayStyle,
+        linkButtonText: values.linkButtonText?.trim() || 'Open Link',
         tagNames: parseCsv(values.tagNamesRaw),
         captureLead: values.captureLead,
         useAiReply: values.useAiReply,
@@ -405,6 +437,77 @@ export function SimpleAutomationDialog({
               />
             </div>
           </div>
+
+          {watchedTrackedUrl?.trim() ? (
+            <div className="space-y-3 rounded-md border bg-muted/30 p-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label>Link Display Style</Label>
+                  <Select
+                    value={watchedLinkStyle}
+                    onValueChange={(v) =>
+                      form.setValue('linkStyle', v as LinkDisplayStyle)
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="button">
+                        Interactive Button Card
+                      </SelectItem>
+                      <SelectItem value="text">
+                        Formatted Text (Spaced Link)
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {watchedLinkStyle === 'button' ? (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="linkButtonText">
+                      Button Label{' '}
+                      <span className="font-normal text-muted-foreground">
+                        (max 20 chars)
+                      </span>
+                    </Label>
+                    <Input
+                      id="linkButtonText"
+                      maxLength={20}
+                      placeholder="Open Link"
+                      {...form.register('linkButtonText')}
+                    />
+                    {form.formState.errors.linkButtonText ? (
+                      <p className="text-xs text-destructive">
+                        {form.formState.errors.linkButtonText.message}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  Instagram DM Preview
+                </span>
+                <div className="max-w-xs overflow-hidden rounded-xl border bg-background text-xs shadow-xs">
+                  <div className="whitespace-pre-wrap px-3 py-2">
+                    {dmPreview.text}
+                  </div>
+                  {dmPreview.button ? (
+                    <div className="border-t bg-muted/40 px-3 py-2 text-center font-medium text-primary">
+                      {dmPreview.button.title}
+                    </div>
+                  ) : null}
+                </div>
+                {watchedLinkStyle === 'button' && triggerType.includes('comment') ? (
+                  <p className="text-[11px] text-muted-foreground">
+                    Note: Meta allows button cards in Comment-to-DM replies when the commenter follows you; if Meta blocks non-followers (error 1545133), switch to Formatted Text.
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
 
           {triggerType.includes('comment') ? (
             <div className="space-y-1.5">

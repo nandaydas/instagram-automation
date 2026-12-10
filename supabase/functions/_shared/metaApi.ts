@@ -333,6 +333,27 @@ export async function fetchInstagramMedia(
   return (data.data ?? []) as Array<Record<string, unknown>>
 }
 
+export async function fetchSingleMedia(
+  accessToken: string,
+  mediaId: string,
+  mode: MetaAuthMode = 'instagram_login',
+): Promise<Record<string, unknown>> {
+  const base = getGraphBaseUrl(mode)
+  const url = new URL(`${base}/${encodeURIComponent(mediaId)}`)
+  url.searchParams.set(
+    'fields',
+    'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,comments_count',
+  )
+  url.searchParams.set('access_token', accessToken)
+
+  const res = await fetch(url.toString())
+  const data = await res.json()
+  if (!res.ok) {
+    throw new Error(data.error?.message ?? 'Failed to fetch media details')
+  }
+  return data as Record<string, unknown>
+}
+
 export async function fetchMediaComments(
   accessToken: string,
   mediaId: string,
@@ -376,34 +397,136 @@ export async function sendPublicCommentReply(params: {
   return { id: String(data.id ?? '') }
 }
 
+export interface LinkButtonConfig {
+  title: string
+  url: string
+}
+
+export interface SendMessageResult {
+  message_id: string
+  recipient_id?: string
+  deliveryMode: 'button' | 'text' | 'text_fallback'
+}
+
+async function sendInstagramMessage(params: {
+  accessToken: string
+  igUserId: string
+  recipient: { comment_id: string } | { id: string }
+  text: string
+  button?: LinkButtonConfig | null
+  fallbackText?: string
+  mode?: MetaAuthMode
+  defaultError: string
+}): Promise<SendMessageResult> {
+  const base = getGraphBaseUrl(params.mode ?? 'instagram_login')
+  const url = `${base}/${encodeURIComponent(params.igUserId)}/messages`
+
+  const postPayload = async (message: Record<string, unknown>) => {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${params.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        recipient: params.recipient,
+        message,
+      }),
+    })
+    const data = await res.json()
+    return { res, data }
+  }
+
+  if (params.button?.url) {
+    const buttonText =
+      (params.text.trim() || 'Tap the button below to open your link:').slice(0, 640)
+    const buttonTitle =
+      (params.button.title.trim() || 'Open Link').slice(0, 20)
+
+    const { res, data } = await postPayload({
+      attachment: {
+        type: 'template',
+        payload: {
+          template_type: 'button',
+          text: buttonText,
+          buttons: [
+            {
+              type: 'web_url',
+              url: params.button.url,
+              title: buttonTitle,
+            },
+          ],
+        },
+      },
+    })
+
+    if (res.ok) {
+      return {
+        message_id: String(data.message_id ?? data.id ?? ''),
+        recipient_id: data.recipient_id ? String(data.recipient_id) : undefined,
+        deliveryMode: 'button',
+      }
+    }
+
+    const subcode = Number(data.error?.error_subcode ?? 0)
+    const errMessage = String(data.error?.message ?? params.defaultError)
+    console.warn('Meta Button Template send failed, attempting plain text fallback:', {
+      code: data.error?.code,
+      subcode,
+      errMessage,
+    })
+
+    const fallback = (params.fallbackText ?? `${buttonText}\n\n${params.button.url}`).trim()
+    const retry = await postPayload({ text: fallback })
+    if (retry.res.ok) {
+      return {
+        message_id: String(retry.data.message_id ?? retry.data.id ?? ''),
+        recipient_id: retry.data.recipient_id
+          ? String(retry.data.recipient_id)
+          : undefined,
+        deliveryMode: 'text_fallback',
+      }
+    }
+
+    if (subcode === 1545133) {
+      throw new Error(
+        'Meta blocked the Button Template on this initial private reply (error 1545133 — commenter may not follow this account). Switch Link Format to "Formatted Text" on this automation to reply to non-followers.',
+      )
+    }
+
+    throw new Error(String(retry.data.error?.message ?? errMessage))
+  }
+
+  const { res, data } = await postPayload({ text: params.text })
+  if (!res.ok) {
+    throw new Error(data.error?.message ?? params.defaultError)
+  }
+  return {
+    message_id: String(data.message_id ?? data.id ?? ''),
+    recipient_id: data.recipient_id ? String(data.recipient_id) : undefined,
+    deliveryMode: 'text',
+  }
+}
+
 export async function sendPrivateCommentReply(params: {
   accessToken: string
   igUserId: string
   commentId: string
   text: string
+  button?: LinkButtonConfig | null
+  fallbackText?: string
   mode?: MetaAuthMode
-}): Promise<{ message_id: string; recipient_id?: string }> {
-  const base = getGraphBaseUrl(params.mode ?? 'instagram_login')
-  const url = `${base}/${encodeURIComponent(params.igUserId)}/messages`
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${params.accessToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      recipient: { comment_id: params.commentId },
-      message: { text: params.text },
-    }),
+}): Promise<SendMessageResult> {
+  return sendInstagramMessage({
+    accessToken: params.accessToken,
+    igUserId: params.igUserId,
+    recipient: { comment_id: params.commentId },
+    text: params.text,
+    button: params.button,
+    fallbackText: params.fallbackText,
+    mode: params.mode,
+    defaultError: 'Failed to send private comment reply',
   })
-  const data = await res.json()
-  if (!res.ok) {
-    throw new Error(data.error?.message ?? 'Failed to send private comment reply')
-  }
-  return {
-    message_id: String(data.message_id ?? data.id ?? ''),
-    recipient_id: data.recipient_id ? String(data.recipient_id) : undefined,
-  }
 }
 
 export async function sendDirectMessage(params: {
@@ -411,29 +534,20 @@ export async function sendDirectMessage(params: {
   igUserId: string
   recipientIgsid: string
   text: string
+  button?: LinkButtonConfig | null
+  fallbackText?: string
   mode?: MetaAuthMode
-}): Promise<{ message_id: string; recipient_id?: string }> {
-  const base = getGraphBaseUrl(params.mode ?? 'instagram_login')
-  const url = `${base}/${encodeURIComponent(params.igUserId)}/messages`
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${params.accessToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      recipient: { id: params.recipientIgsid },
-      message: { text: params.text },
-    }),
+}): Promise<SendMessageResult> {
+  return sendInstagramMessage({
+    accessToken: params.accessToken,
+    igUserId: params.igUserId,
+    recipient: { id: params.recipientIgsid },
+    text: params.text,
+    button: params.button,
+    fallbackText: params.fallbackText,
+    mode: params.mode,
+    defaultError: 'Failed to send direct message',
   })
-  const data = await res.json()
-  if (!res.ok) {
-    throw new Error(data.error?.message ?? 'Failed to send direct message')
-  }
-  return {
-    message_id: String(data.message_id ?? data.id ?? ''),
-    recipient_id: data.recipient_id ? String(data.recipient_id) : undefined,
-  }
 }
 
 export async function subscribeAppToWebhooks(params: {

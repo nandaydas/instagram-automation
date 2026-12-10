@@ -2,10 +2,11 @@ import { corsHeaders, errorResponse, jsonResponse } from '../_shared/cors.ts'
 import { decryptSecret } from '../_shared/crypto.ts'
 import { createAiProvider } from '../_shared/aiProvider.ts'
 import {
+  buildAutomationMessage,
   evaluateKeywordCondition,
-  interpolateTemplate,
   isWithinSevenDayPrivateReplyWindow,
   isWithinTwentyFourHourMessagingWindow,
+  type LinkDisplayStyle,
   type MatchMode,
 } from '../_shared/automationMatcher.ts'
 import {
@@ -278,15 +279,25 @@ async function processWebhookEvent(
         )}`
       }
 
-      let replyBody = interpolateTemplate(
-        String(simpleConfig.privateReplyText ?? ''),
-        {
-          username: contact.username,
-          displayName: contact.display_name,
-          trackedUrl,
-          keyword: ((trigger.keywords as string[]) ?? [])[0] ?? '',
-        },
-      )
+      const linkStyle: LinkDisplayStyle =
+        simpleConfig.linkStyle === 'text' ? 'text' : 'button'
+      const linkButtonText = simpleConfig.linkButtonText
+        ? String(simpleConfig.linkButtonText)
+        : 'Open Link'
+
+      const built = buildAutomationMessage({
+        template: String(simpleConfig.privateReplyText ?? ''),
+        username: contact.username,
+        displayName: contact.display_name,
+        trackedUrl,
+        keyword: ((trigger.keywords as string[]) ?? [])[0] ?? '',
+        linkStyle,
+        linkButtonText,
+      })
+
+      let replyBody = built.text
+      let fallbackText = built.fallbackText
+      let replyButton = built.button
 
       // Optional AI reply
       if (simpleConfig.useAiReply) {
@@ -317,7 +328,18 @@ async function processWebhookEvent(
             conversationHistory: [],
             model: aiSettings.model,
           })
-          replyBody = aiRes.replyText
+          const aiBuilt = buildAutomationMessage({
+            template: aiRes.replyText,
+            username: contact.username,
+            displayName: contact.display_name,
+            trackedUrl,
+            keyword: ((trigger.keywords as string[]) ?? [])[0] ?? '',
+            linkStyle,
+            linkButtonText,
+          })
+          replyBody = aiBuilt.text
+          fallbackText = aiBuilt.fallbackText
+          replyButton = aiBuilt.button
           actionsTaken.push({
             type: 'ai_response',
             provider: aiRes.provider,
@@ -334,15 +356,19 @@ async function processWebhookEvent(
       const apiMode =
         igAccount?.account_type === 'UNIFIED_BUSINESS' ? 'unified' : 'instagram_login'
 
+      let sendResult: { deliveryMode: 'button' | 'text' | 'text_fallback' }
+
       if (evt.event_type === 'comment_created' && commentId) {
         if (!accessToken || !igAccount?.ig_user_id) {
           throw new Error('Missing encrypted Instagram token for live reply')
         }
-        await sendPrivateCommentReply({
+        sendResult = await sendPrivateCommentReply({
           accessToken,
           igUserId: igAccount.ig_user_id,
           commentId,
           text: replyBody,
+          button: replyButton,
+          fallbackText,
           mode: apiMode,
         })
 
@@ -356,20 +382,39 @@ async function processWebhookEvent(
           })
           actionsTaken.push({ type: 'public_comment_reply', message: publicReply })
         }
-        actionsTaken.push({ type: 'private_reply', body: replyBody })
+        actionsTaken.push({
+          type: 'private_reply',
+          body: sendResult.deliveryMode === 'text_fallback' ? fallbackText : replyBody,
+          deliveryMode: sendResult.deliveryMode,
+          ...(replyButton && sendResult.deliveryMode === 'button'
+            ? { button: replyButton }
+            : {}),
+        })
       } else {
         if (!accessToken || !igAccount?.ig_user_id) {
           throw new Error('Missing encrypted Instagram token for live DM')
         }
-        await sendDirectMessage({
+        sendResult = await sendDirectMessage({
           accessToken,
           igUserId: igAccount.ig_user_id,
           recipientIgsid: senderIgUserId,
           text: replyBody,
+          button: replyButton,
+          fallbackText,
           mode: apiMode,
         })
-        actionsTaken.push({ type: 'send_dm', body: replyBody })
+        actionsTaken.push({
+          type: 'send_dm',
+          body: sendResult.deliveryMode === 'text_fallback' ? fallbackText : replyBody,
+          deliveryMode: sendResult.deliveryMode,
+          ...(replyButton && sendResult.deliveryMode === 'button'
+            ? { button: replyButton }
+            : {}),
+        })
       }
+
+      const loggedBody =
+        sendResult.deliveryMode === 'text_fallback' ? fallbackText : replyBody
 
       // Log outbound message in conversation_messages
       if (conversation) {
@@ -379,7 +424,11 @@ async function processWebhookEvent(
           direction: 'outbound',
           message_type:
             evt.event_type === 'comment_created' ? 'private_reply' : 'text',
-          body: replyBody,
+          body: loggedBody,
+          metadata:
+            replyButton && sendResult.deliveryMode === 'button'
+              ? { linkButton: replyButton }
+              : {},
           automation_id: automationId,
           status: 'sent',
         })
@@ -387,7 +436,7 @@ async function processWebhookEvent(
         await admin
           .from('conversations')
           .update({
-            last_message_preview: replyBody.slice(0, 140),
+            last_message_preview: loggedBody.slice(0, 140),
             last_message_at: new Date().toISOString(),
           })
           .eq('id', conversation.id)

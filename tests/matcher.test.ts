@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildAutomationMessage,
   buildDefaultWorkflowGraph,
   evaluateKeywordCondition,
   extractSimpleConfigFromWorkflow,
@@ -90,7 +91,7 @@ describe('Automation Keyword & Eligibility Engine', () => {
     ).toBe(false)
   })
 
-  it('interpolates template placeholders', () => {
+  it('interpolates template placeholders with spaced link formatting', () => {
     const out = interpolateTemplate(
       'Hi @{{username}}, get {{keyword}} here: {{link}}',
       {
@@ -99,7 +100,38 @@ describe('Automation Keyword & Eligibility Engine', () => {
         trackedUrl: 'https://sf.io/r/abc',
       },
     )
-    expect(out).toBe('Hi @maya, get GUIDE here: https://sf.io/r/abc')
+    expect(out).toBe('Hi @maya, get GUIDE here:\n\nhttps://sf.io/r/abc')
+  })
+
+  it('builds button template payloads cleanly without raw inline URLs', () => {
+    const built = buildAutomationMessage({
+      template: 'Hey @{{username}}! Here is the free guide you asked for: {{link}}',
+      username: 'sa836g',
+      trackedUrl: 'https://sf.io/r/wsxhyhg',
+      linkStyle: 'button',
+      linkButtonText: 'Get Free Guide (Extra Long Label)',
+    })
+    expect(built.text).toBe('Hey @sa836g! Here is the free guide you asked for')
+    expect(built.button).toEqual({
+      title: 'Get Free Guide (Extr',
+      url: 'https://sf.io/r/wsxhyhg',
+    })
+    expect(built.fallbackText).toBe(
+      'Hey @sa836g! Here is the free guide you asked for:\n\nhttps://sf.io/r/wsxhyhg',
+    )
+  })
+
+  it('appends spaced tracked URL in text mode even when {{link}} placeholder is omitted', () => {
+    const built = buildAutomationMessage({
+      template: 'Hey @{{username}}! Grab your copy below',
+      username: 'sa836g',
+      trackedUrl: 'https://sf.io/r/wsxhyhg',
+      linkStyle: 'text',
+    })
+    expect(built.button).toBeNull()
+    expect(built.text).toBe(
+      'Hey @sa836g! Grab your copy below\n\nhttps://sf.io/r/wsxhyhg',
+    )
   })
 })
 
