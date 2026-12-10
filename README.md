@@ -63,6 +63,7 @@ Link or open your Supabase project and apply the SQL migrations in `supabase/mig
 2. `20261208000002_rls_and_grants.sql`
 3. `20261208000003_functions.sql`
 4. `20261208000004_remove_demo_mode.sql`
+5. `20261210000001_user_dm_quota.sql` (per-user DM quota table & atomic reservation RPCs; defaults to `10` DMs per user, configurable in `user_dm_quotas`)
 
 In **Supabase Dashboard → Authentication**:
 - Enable the **Google** provider under **Sign In / Providers**.

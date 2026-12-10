@@ -22,6 +22,7 @@ import {
   requireAuthenticatedUser,
   requireWorkspaceRole,
 } from '../_shared/supabaseAdmin.ts'
+import { refundDmQuota, reserveDmQuota } from '../_shared/dmQuota.ts'
 
 function buildWorkspaceSlug(username: string): string {
   const cleaned = username
@@ -864,14 +865,29 @@ Deno.serve(async (req) => {
             'WINDOW_EXPIRED',
           )
         }
+        const quota = await reserveDmQuota(admin, workspaceId, userId)
+        if (!quota.allowed) {
+          return errorResponse(
+            `Hard limit reached (${quota.dmsSent}/${quota.dmLimit} DMs used). Self-host from GitHub to remove this limit.`,
+            403,
+            'DM_HARD_LIMIT_REACHED',
+          )
+        }
+
         const token = await getDecryptedAccountToken(admin, account.id)
-        const sent = await sendDirectMessage({
-          accessToken: token,
-          igUserId: account.ig_user_id,
-          recipientIgsid: contact.ig_user_id,
-          text,
-          mode: getAccountMode(account),
-        })
+        let sent: Awaited<ReturnType<typeof sendDirectMessage>>
+        try {
+          sent = await sendDirectMessage({
+            accessToken: token,
+            igUserId: account.ig_user_id,
+            recipientIgsid: contact.ig_user_id,
+            text,
+            mode: getAccountMode(account),
+          })
+        } catch (sendErr) {
+          await refundDmQuota(admin, quota.userId)
+          throw sendErr
+        }
 
         const { data: msg } = await admin
           .from('conversation_messages')

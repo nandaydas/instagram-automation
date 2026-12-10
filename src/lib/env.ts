@@ -28,6 +28,9 @@ const supabaseKey =
     ? raw.VITE_SUPABASE_PUBLISHABLE_KEY
     : raw.VITE_SUPABASE_ANON_KEY) ?? ''
 
+export const GITHUB_REPO_URL =
+  'https://github.com/nandaydas/instagram-automation'
+
 export const env = {
   supabaseUrl: raw.VITE_SUPABASE_URL ?? '',
   supabaseAnonKey: supabaseKey,

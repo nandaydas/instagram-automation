@@ -6,6 +6,7 @@ import {
   evaluateKeywordCondition,
   isWithinSevenDayPrivateReplyWindow,
   isWithinTwentyFourHourMessagingWindow,
+  pickRandomPublicReply,
   type LinkDisplayStyle,
   type MatchMode,
 } from '../_shared/automationMatcher.ts'
@@ -14,6 +15,7 @@ import {
   sendPrivateCommentReply,
   sendPublicCommentReply,
 } from '../_shared/metaApi.ts'
+import { refundDmQuota, reserveDmQuota } from '../_shared/dmQuota.ts'
 import {
   getSupabaseAdmin,
   requireAuthenticatedUser,
@@ -352,65 +354,93 @@ async function processWebhookEvent(
         replyBody = 'Thanks for reaching out!'
       }
 
-      // Execute Send Private Reply / Send DM
+      // Execute Send Private Reply / Send DM (enforcing per-user 10-DM hard limit)
       const apiMode =
         igAccount?.account_type === 'UNIFIED_BUSINESS' ? 'unified' : 'instagram_login'
 
+      if (!accessToken || !igAccount?.ig_user_id) {
+        throw new Error(
+          evt.event_type === 'comment_created'
+            ? 'Missing encrypted Instagram token for live reply'
+            : 'Missing encrypted Instagram token for live DM',
+        )
+      }
+
+      const quota = await reserveDmQuota(admin, evt.workspace_id)
+      if (!quota.allowed) {
+        throw new Error(
+          `DM_HARD_LIMIT_REACHED: Hard limit of ${quota.dmLimit} DMs reached (${quota.dmsSent}/${quota.dmLimit} used). Self-host on GitHub to remove this limit.`,
+        )
+      }
+
       let sendResult: { deliveryMode: 'button' | 'text' | 'text_fallback' }
 
-      if (evt.event_type === 'comment_created' && commentId) {
-        if (!accessToken || !igAccount?.ig_user_id) {
-          throw new Error('Missing encrypted Instagram token for live reply')
-        }
-        sendResult = await sendPrivateCommentReply({
-          accessToken,
-          igUserId: igAccount.ig_user_id,
-          commentId,
-          text: replyBody,
-          button: replyButton,
-          fallbackText,
-          mode: apiMode,
-        })
-
-        const publicReply = String(simpleConfig.publicCommentReplyText ?? '').trim()
-        if (publicReply) {
-          await sendPublicCommentReply({
+      try {
+        if (evt.event_type === 'comment_created' && commentId) {
+          sendResult = await sendPrivateCommentReply({
             accessToken,
+            igUserId: igAccount.ig_user_id,
             commentId,
-            message: publicReply,
+            text: replyBody,
+            button: replyButton,
+            fallbackText,
             mode: apiMode,
           })
-          actionsTaken.push({ type: 'public_comment_reply', message: publicReply })
+
+          const publicReply = pickRandomPublicReply({
+            enabled:
+              simpleConfig.publicCommentReplyEnabled !== undefined
+                ? Boolean(simpleConfig.publicCommentReplyEnabled)
+                : undefined,
+            replies: Array.isArray(simpleConfig.publicCommentReplies)
+              ? simpleConfig.publicCommentReplies.map(String)
+              : undefined,
+            legacyReply: simpleConfig.publicCommentReplyText
+              ? String(simpleConfig.publicCommentReplyText)
+              : undefined,
+            username: contact.username,
+            displayName: contact.display_name,
+            keyword: ((trigger.keywords as string[]) ?? [])[0] ?? '',
+          })
+          if (publicReply) {
+            await sendPublicCommentReply({
+              accessToken,
+              commentId,
+              message: publicReply,
+              mode: apiMode,
+            })
+            actionsTaken.push({ type: 'public_comment_reply', message: publicReply })
+          }
+          actionsTaken.push({
+            type: 'private_reply',
+            body: sendResult.deliveryMode === 'text_fallback' ? fallbackText : replyBody,
+            deliveryMode: sendResult.deliveryMode,
+            ...(replyButton && sendResult.deliveryMode === 'button'
+              ? { button: replyButton }
+              : {}),
+          })
+        } else {
+          sendResult = await sendDirectMessage({
+            accessToken,
+            igUserId: igAccount.ig_user_id,
+            recipientIgsid: senderIgUserId,
+            text: replyBody,
+            button: replyButton,
+            fallbackText,
+            mode: apiMode,
+          })
+          actionsTaken.push({
+            type: 'send_dm',
+            body: sendResult.deliveryMode === 'text_fallback' ? fallbackText : replyBody,
+            deliveryMode: sendResult.deliveryMode,
+            ...(replyButton && sendResult.deliveryMode === 'button'
+              ? { button: replyButton }
+              : {}),
+          })
         }
-        actionsTaken.push({
-          type: 'private_reply',
-          body: sendResult.deliveryMode === 'text_fallback' ? fallbackText : replyBody,
-          deliveryMode: sendResult.deliveryMode,
-          ...(replyButton && sendResult.deliveryMode === 'button'
-            ? { button: replyButton }
-            : {}),
-        })
-      } else {
-        if (!accessToken || !igAccount?.ig_user_id) {
-          throw new Error('Missing encrypted Instagram token for live DM')
-        }
-        sendResult = await sendDirectMessage({
-          accessToken,
-          igUserId: igAccount.ig_user_id,
-          recipientIgsid: senderIgUserId,
-          text: replyBody,
-          button: replyButton,
-          fallbackText,
-          mode: apiMode,
-        })
-        actionsTaken.push({
-          type: 'send_dm',
-          body: sendResult.deliveryMode === 'text_fallback' ? fallbackText : replyBody,
-          deliveryMode: sendResult.deliveryMode,
-          ...(replyButton && sendResult.deliveryMode === 'button'
-            ? { button: replyButton }
-            : {}),
-        })
+      } catch (sendErr) {
+        await refundDmQuota(admin, quota.userId)
+        throw sendErr
       }
 
       const loggedBody =

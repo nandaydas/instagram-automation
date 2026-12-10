@@ -13,6 +13,9 @@ export interface DailySeriesPoint {
   succeeded: number
   failed: number
   clicks: number
+  dms: number
+  newContacts: number
+  cumulativeContacts: number
 }
 
 export interface AnalyticsSummary {
@@ -23,6 +26,8 @@ export interface AnalyticsSummary {
   dmsSent: number
   incomingMessages: number
   conversationsCount: number
+  totalContacts: number
+  contactsGrowthInWindow: number
   executionsTotal: number
   executionsSucceeded: number
   executionsFailed: number
@@ -86,10 +91,16 @@ export async function fetchAnalyticsSummary(
     .eq('workspace_id', filter.workspaceId)
     .gte('clicked_at', sinceIso)
 
+  let contactsQuery = supabase
+    .from('contacts')
+    .select('id, first_interaction_at, instagram_account_id')
+    .eq('workspace_id', filter.workspaceId)
+
   if (filter.accountId && filter.accountId !== 'all') {
     executionsQuery = executionsQuery.eq('instagram_account_id', filter.accountId)
     webhookQuery = webhookQuery.eq('instagram_account_id', filter.accountId)
     conversationsQuery = conversationsQuery.eq('instagram_account_id', filter.accountId)
+    contactsQuery = contactsQuery.eq('instagram_account_id', filter.accountId)
   }
   if (filter.automationId && filter.automationId !== 'all') {
     executionsQuery = executionsQuery.eq('automation_id', filter.automationId)
@@ -106,6 +117,7 @@ export async function fetchAnalyticsSummary(
     conversationsRes,
     leadsRes,
     clicksRes,
+    contactsRes,
   ] = await Promise.all([
     accountsQuery,
     automationsQuery,
@@ -115,12 +127,14 @@ export async function fetchAnalyticsSummary(
     conversationsQuery,
     leadsQuery,
     clicksQuery,
+    contactsQuery,
   ])
 
   const executions = executionsRes.data ?? []
   const webhooks = webhooksRes.data ?? []
   const messages = messagesRes.data ?? []
   const clicks = clicksRes.data ?? []
+  const contacts = contactsRes.data ?? []
 
   const commentsProcessed = webhooks.filter(
     (w) => w.event_type === 'comment_created',
@@ -156,6 +170,9 @@ export async function fetchAnalyticsSummary(
       succeeded: 0,
       failed: 0,
       clicks: 0,
+      dms: 0,
+      newContacts: 0,
+      cumulativeContacts: 0,
     })
   }
 
@@ -175,6 +192,40 @@ export async function fetchAnalyticsSummary(
     if (pt) pt.clicks += 1
   }
 
+  for (const msg of messages) {
+    if (msg.direction === 'outbound' && msg.message_type !== 'comment_reply') {
+      const key = String(msg.sent_at).slice(0, 10)
+      const pt = bucketMap.get(key)
+      if (pt) pt.dms += 1
+    }
+  }
+
+  let contactsBeforeWindow = 0
+  let contactsGrowthInWindow = 0
+  const sortedDates = Array.from(bucketMap.keys())
+  const earliestBucketDate = sortedDates[0] ?? sinceIso.slice(0, 10)
+
+  for (const c of contacts) {
+    const dayKey = String(c.first_interaction_at).slice(0, 10)
+    const pt = bucketMap.get(dayKey)
+    if (pt) {
+      pt.newContacts += 1
+      contactsGrowthInWindow += 1
+    } else if (dayKey < earliestBucketDate) {
+      contactsBeforeWindow += 1
+    }
+  }
+
+  let runningContacts = contactsBeforeWindow
+  const series: DailySeriesPoint[] = []
+  for (const pt of bucketMap.values()) {
+    runningContacts += pt.newContacts
+    series.push({
+      ...pt,
+      cumulativeContacts: runningContacts,
+    })
+  }
+
   return {
     connectedAccounts: (accountsRes.data ?? []).length,
     activeAutomations: (automationsRes.data ?? []).length,
@@ -183,12 +234,14 @@ export async function fetchAnalyticsSummary(
     dmsSent,
     incomingMessages,
     conversationsCount: (conversationsRes.data ?? []).length,
+    totalContacts: contacts.length,
+    contactsGrowthInWindow,
     executionsTotal: executions.length,
     executionsSucceeded,
     executionsFailed,
     leadsCaptured: (leadsRes.data ?? []).length,
     linkClicks: clicks.length,
     clickThroughRate,
-    series: Array.from(bucketMap.values()),
+    series,
   }
 }

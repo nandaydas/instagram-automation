@@ -7,6 +7,7 @@ import {
   interpolateTemplate,
   isWithinSevenDayPrivateReplyWindow,
   isWithinTwentyFourHourMessagingWindow,
+  pickRandomPublicReply,
   validateWorkflowGraph,
 } from '@/modules/automations/matcher'
 
@@ -132,6 +133,39 @@ describe('Automation Keyword & Eligibility Engine', () => {
     expect(built.text).toBe(
       'Hey @sa836g! Grab your copy below\n\nhttps://sf.io/r/wsxhyhg',
     )
+  })
+
+  it('picks a random public comment reply with username interpolation and honors enabled toggle', () => {
+    const replies = [
+      'Just sent it to your DMs @{{username}} ✨',
+      'Sent you a message — check your DMs!',
+      'Nice! Check your DMs ✨',
+    ]
+    expect(
+      pickRandomPublicReply({
+        enabled: true,
+        replies,
+        username: 'sa836g',
+        randomFn: () => 0,
+      }),
+    ).toBe('Just sent it to your DMs @sa836g ✨')
+
+    expect(
+      pickRandomPublicReply({
+        enabled: true,
+        replies,
+        username: 'sa836g',
+        randomFn: () => 0.7,
+      }),
+    ).toBe('Nice! Check your DMs ✨')
+
+    expect(
+      pickRandomPublicReply({
+        enabled: false,
+        replies,
+        username: 'sa836g',
+      }),
+    ).toBeNull()
   })
 })
 

@@ -25,9 +25,20 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
+import { GrowthActivityChart } from '@/components/dashboard/GrowthActivityChart'
 
 export function OverviewPage() {
   const { activeWorkspace } = useWorkspace()
+
+  const weeklyQuery = useQuery({
+    queryKey: ['analytics', activeWorkspace?.id, 7],
+    queryFn: () =>
+      fetchAnalyticsSummary({
+        workspaceId: activeWorkspace!.id,
+        days: 7,
+      }),
+    enabled: Boolean(activeWorkspace?.id),
+  })
 
   const analyticsQuery = useQuery({
     queryKey: ['analytics', activeWorkspace?.id, 30],
@@ -92,35 +103,46 @@ export function OverviewPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.07] pb-5">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Overview</h1>
-          <p className="text-xs text-muted-foreground">
+          <h1 className="text-2xl font-bold tracking-tight text-white">Home</h1>
+          <p className="mt-1 text-xs text-zinc-400">
             Last 30 days across {activeWorkspace?.name}
           </p>
         </div>
         <Button size="sm" asChild>
           <Link to="/automations">
-            New Automation
+            New automation
             <ArrowUpRight className="h-3.5 w-3.5" />
           </Link>
         </Button>
       </div>
+
+      {/* 7-Day Growth & Automated DMs Chart */}
+      <GrowthActivityChart
+        totalContacts={weeklyQuery.data?.totalContacts ?? 0}
+        contactsGrowthInWindow={weeklyQuery.data?.contactsGrowthInWindow ?? 0}
+        dmsSent={weeklyQuery.data?.dmsSent ?? 0}
+        series={weeklyQuery.data?.series ?? []}
+        loading={weeklyQuery.isLoading}
+      />
 
       {/* KPI Grid */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {metrics.map((m) => {
           const Icon = m.icon
           return (
-            <Card key={m.label}>
+            <Card key={m.label} className="transition-colors hover:border-white/[0.15]">
               <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <CardTitle className="text-xs font-medium text-muted-foreground">
+                <CardTitle className="text-xs font-medium text-zinc-400">
                   {m.label}
                 </CardTitle>
-                <Icon className="h-3.5 w-3.5 text-muted-foreground" />
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.07] bg-white/[0.03]">
+                  <Icon className="h-3.5 w-3.5 text-violet-400" />
+                </div>
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-semibold tracking-tight">
+                <div className="text-2xl font-bold tracking-tight text-white">
                   {analyticsQuery.isLoading ? '—' : m.value.toLocaleString()}
                 </div>
               </CardContent>

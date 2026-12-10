@@ -164,6 +164,38 @@ export function buildAutomationMessage(params: {
   }
 }
 
+export function pickRandomPublicReply(params: {
+  enabled?: boolean
+  replies?: string[]
+  legacyReply?: string | null
+  username?: string | null
+  displayName?: string | null
+  keyword?: string | null
+  randomFn?: () => number
+}): string | null {
+  if (params.enabled === false) return null
+
+  const pool = (params.replies ?? [])
+    .map((s) => s.trim())
+    .filter(Boolean)
+
+  if (pool.length === 0 && params.legacyReply?.trim()) {
+    pool.push(params.legacyReply.trim())
+  }
+  if (pool.length === 0) return null
+
+  const rand = Math.min(0.999999, Math.max(0, (params.randomFn ?? Math.random)()))
+  const chosen = pool[Math.floor(rand * pool.length)]!
+  const formatted = stripLinkPlaceholder(
+    applyBasePlaceholders(chosen, {
+      username: params.username,
+      displayName: params.displayName,
+      keyword: params.keyword,
+    }),
+  )
+  return formatted || null
+}
+
 export function interpolateTemplate(
   template: string,
   vars: {

@@ -81,6 +81,8 @@ export interface SimpleAutomationConfig {
   targetMediaId?: string | null
   privateReplyText: string
   publicCommentReplyText?: string
+  publicCommentReplies?: string[]
+  publicCommentReplyEnabled?: boolean
   trackedUrl?: string
   trackedLinkId?: string
   trackedShortCode?: string
@@ -298,4 +300,11 @@ export interface AuditLog {
   resource_id: string | null
   metadata: Record<string, unknown>
   created_at: string
+}
+
+export interface UserDmQuota {
+  user_id: string
+  dms_sent: number
+  dm_limit: number
+  updated_at: string
 }

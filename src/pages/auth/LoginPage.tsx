@@ -58,16 +58,18 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background p-4">
-      <Card className="w-full max-w-sm">
-        <CardHeader className="space-y-1">
-          <div className="mb-2 flex items-center gap-2">
-            <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
+    <div className="flex min-h-screen items-center justify-center bg-[#0a0a0d] p-4">
+      <Card className="w-full max-w-sm border-white/[0.09] bg-[#141419] shadow-2xl">
+        <CardHeader className="space-y-1.5">
+          <div className="mb-2 flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-zinc-950">
               <Activity className="h-4 w-4" />
             </div>
-            <span className="text-sm font-semibold">SocialFlow</span>
+            <span className="text-sm font-semibold tracking-tight text-white">
+              SocialFlow
+            </span>
           </div>
-          <CardTitle className="text-base">Sign in to SocialFlow</CardTitle>
+          <CardTitle className="text-lg text-white">Sign in to SocialFlow</CardTitle>
           <CardDescription>
             Use your Google account to access your workspaces, then connect one or
             more Instagram Professional accounts inside.
@@ -75,7 +77,7 @@ export function LoginPage() {
         </CardHeader>
         <CardContent className="space-y-4">
           {oauthError ? (
-            <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
+            <div className="flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{oauthError}</span>
             </div>
@@ -83,7 +85,6 @@ export function LoginPage() {
 
           <Button
             type="button"
-            variant="outline"
             className="w-full"
             onClick={handleGoogleSignIn}
             disabled={submitting}
@@ -96,7 +97,7 @@ export function LoginPage() {
             <span>{submitting ? 'Redirecting to Google...' : 'Continue with Google'}</span>
           </Button>
 
-          <p className="text-center text-[11px] text-muted-foreground">
+          <p className="text-center text-[11px] text-zinc-500">
             Multi-tenant workspaces are isolated by Supabase Auth &amp; Row Level
             Security.
           </p>

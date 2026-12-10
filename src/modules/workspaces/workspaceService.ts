@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabase'
 import { slugify } from '@/lib/utils'
 import type {
   AuditLog,
+  UserDmQuota,
   Workspace,
   WorkspaceMember,
   WorkspaceRole,
@@ -110,4 +111,23 @@ export async function listAuditLogs(workspaceId: string): Promise<AuditLog[]> {
 
   if (error) throw error
   return (data ?? []) as AuditLog[]
+}
+
+export async function fetchUserDmQuota(userId: string): Promise<UserDmQuota> {
+  const { data, error } = await supabase
+    .from('user_dm_quotas')
+    .select('user_id, dms_sent, dm_limit, updated_at')
+    .eq('user_id', userId)
+    .maybeSingle()
+
+  if (error) throw error
+  if (!data) {
+    return {
+      user_id: userId,
+      dms_sent: 0,
+      dm_limit: 10,
+      updated_at: new Date().toISOString(),
+    }
+  }
+  return data as UserDmQuota
 }

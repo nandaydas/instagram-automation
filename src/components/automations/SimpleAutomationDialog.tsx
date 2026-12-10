@@ -1,13 +1,17 @@
 import * as React from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
+import { Plus, X } from 'lucide-react'
 import { z } from 'zod'
 import { safeErrorMessage } from '@/lib/utils'
 import {
   createAutomation,
   updateAutomation,
 } from '@/modules/automations/automationService'
-import { buildAutomationMessage } from '@/modules/automations/matcher'
+import {
+  buildAutomationMessage,
+  DEFAULT_PUBLIC_COMMENT_REPLIES,
+} from '@/modules/automations/matcher'
 import { fetchAccountMedia, type InstagramMediaItem } from '@/modules/instagram/instagramService'
 import type {
   Automation,
@@ -54,7 +58,8 @@ const automationSchema = z.object({
   caseSensitive: z.boolean(),
   targetMediaId: z.string().optional(),
   privateReplyText: z.string().min(1, 'Reply message is required').max(950),
-  publicCommentReplyText: z.string().max(400).optional(),
+  publicCommentReplyEnabled: z.boolean(),
+  publicCommentReplies: z.array(z.string().max(400)),
   trackedUrl: z
     .string()
     .url('Enter a valid https:// URL')
@@ -100,6 +105,7 @@ export function SimpleAutomationDialog({
   const { toast } = useToast()
   const [saving, setSaving] = React.useState(false)
   const [mediaList, setMediaList] = React.useState<InstagramMediaItem[]>([])
+  const [activeReplyIdx, setActiveReplyIdx] = React.useState(0)
 
   const form = useForm<AutomationFormValues>({
     resolver: zodResolver(automationSchema),
@@ -115,7 +121,8 @@ export function SimpleAutomationDialog({
       targetMediaId: '',
       privateReplyText:
         'Hey @{{username}}! Here is the free guide you asked for: {{link}}',
-      publicCommentReplyText: '',
+      publicCommentReplyEnabled: true,
+      publicCommentReplies: [...DEFAULT_PUBLIC_COMMENT_REPLIES],
       trackedUrl: '',
       linkStyle: 'button',
       linkButtonText: 'Open Link',
@@ -129,6 +136,17 @@ export function SimpleAutomationDialog({
   React.useEffect(() => {
     if (!open) return
     if (editing) {
+      const savedReplies = (editing.simple_config.publicCommentReplies ?? [])
+        .map((s) => s.trim())
+        .filter(Boolean)
+      if (savedReplies.length === 0 && editing.simple_config.publicCommentReplyText?.trim()) {
+        savedReplies.push(editing.simple_config.publicCommentReplyText.trim())
+      }
+      const hasPublicReply =
+        editing.simple_config.publicCommentReplyEnabled !== undefined
+          ? Boolean(editing.simple_config.publicCommentReplyEnabled)
+          : savedReplies.length > 0
+
       form.reset({
         name: editing.name,
         description: editing.description,
@@ -140,7 +158,11 @@ export function SimpleAutomationDialog({
         caseSensitive: Boolean(editing.simple_config.caseSensitive),
         targetMediaId: editing.simple_config.targetMediaId ?? '',
         privateReplyText: editing.simple_config.privateReplyText ?? '',
-        publicCommentReplyText: editing.simple_config.publicCommentReplyText ?? '',
+        publicCommentReplyEnabled: hasPublicReply,
+        publicCommentReplies:
+          savedReplies.length > 0
+            ? savedReplies
+            : [...DEFAULT_PUBLIC_COMMENT_REPLIES],
         trackedUrl: editing.simple_config.trackedUrl ?? '',
         linkStyle: editing.simple_config.linkStyle ?? 'button',
         linkButtonText: editing.simple_config.linkButtonText ?? 'Open Link',
@@ -149,6 +171,7 @@ export function SimpleAutomationDialog({
         useAiReply: Boolean(editing.simple_config.useAiReply),
         isActive: editing.status === 'active',
       })
+      setActiveReplyIdx(0)
     } else {
       form.reset({
         name: '',
@@ -162,7 +185,8 @@ export function SimpleAutomationDialog({
         targetMediaId: '',
         privateReplyText:
           'Hey @{{username}}! Here is the free guide you asked for: {{link}}',
-        publicCommentReplyText: '',
+        publicCommentReplyEnabled: true,
+        publicCommentReplies: [...DEFAULT_PUBLIC_COMMENT_REPLIES],
         trackedUrl: '',
         linkStyle: 'button',
         linkButtonText: 'Open Link',
@@ -171,6 +195,7 @@ export function SimpleAutomationDialog({
         useAiReply: false,
         isActive: true,
       })
+      setActiveReplyIdx(0)
     }
   }, [accounts, editing, form, open])
 
@@ -180,6 +205,8 @@ export function SimpleAutomationDialog({
   const watchedLinkStyle = form.watch('linkStyle')
   const watchedButtonText = form.watch('linkButtonText')
   const watchedReplyText = form.watch('privateReplyText')
+  const publicReplyEnabled = form.watch('publicCommentReplyEnabled')
+  const publicReplies = form.watch('publicCommentReplies')
 
   const dmPreview = React.useMemo(
     () =>
@@ -208,6 +235,10 @@ export function SimpleAutomationDialog({
   const onSubmit = async (values: AutomationFormValues) => {
     setSaving(true)
     try {
+      const cleanedPublicReplies = values.publicCommentReplyEnabled
+        ? values.publicCommentReplies.map((s) => s.trim()).filter(Boolean)
+        : []
+
       const simpleConfig = {
         keywords: parseCsv(values.keywordsRaw),
         excludedKeywords: parseCsv(values.excludedKeywordsRaw),
@@ -215,7 +246,10 @@ export function SimpleAutomationDialog({
         caseSensitive: values.caseSensitive,
         targetMediaId: values.targetMediaId?.trim() || null,
         privateReplyText: values.privateReplyText.trim(),
-        publicCommentReplyText: values.publicCommentReplyText?.trim() || '',
+        publicCommentReplyEnabled:
+          values.publicCommentReplyEnabled && cleanedPublicReplies.length > 0,
+        publicCommentReplies: cleanedPublicReplies,
+        publicCommentReplyText: cleanedPublicReplies[0] ?? '',
         trackedUrl: values.trackedUrl?.trim() || '',
         linkStyle: values.linkStyle as LinkDisplayStyle,
         linkButtonText: values.linkButtonText?.trim() || 'Open Link',
@@ -510,15 +544,105 @@ export function SimpleAutomationDialog({
           ) : null}
 
           {triggerType.includes('comment') ? (
-            <div className="space-y-1.5">
-              <Label htmlFor="publicCommentReplyText">
-                Optional Public Comment Reply
-              </Label>
-              <Input
-                id="publicCommentReplyText"
-                placeholder="Sent it to your DMs!"
-                {...form.register('publicCommentReplyText')}
-              />
+            <div className="space-y-3 rounded-xl border border-white/[0.08] bg-[#131318] p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label
+                  htmlFor="public-reply-toggle"
+                  className="cursor-pointer text-xs font-medium text-zinc-200"
+                >
+                  Reply to their comments under the post
+                </Label>
+                <Switch
+                  id="public-reply-toggle"
+                  checked={publicReplyEnabled}
+                  onCheckedChange={(checked) => {
+                    form.setValue('publicCommentReplyEnabled', checked)
+                    if (checked && publicReplies.length === 0) {
+                      form.setValue('publicCommentReplies', [
+                        ...DEFAULT_PUBLIC_COMMENT_REPLIES,
+                      ])
+                      setActiveReplyIdx(0)
+                    }
+                  }}
+                />
+              </div>
+
+              {publicReplyEnabled ? (
+                <div className="space-y-2">
+                  {publicReplies.map((replyVal, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <Input
+                        value={replyVal}
+                        maxLength={400}
+                        placeholder="e.g. Just sent it to your DMs ✨"
+                        onFocus={() => setActiveReplyIdx(idx)}
+                        onChange={(e) => {
+                          const next = [...publicReplies]
+                          next[idx] = e.target.value
+                          form.setValue('publicCommentReplies', next)
+                        }}
+                        className="h-9 border-white/[0.09] bg-[#0f0f13] text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (publicReplies.length <= 1) {
+                            form.setValue('publicCommentReplyEnabled', false)
+                            return
+                          }
+                          const next = publicReplies.filter((_, i) => i !== idx)
+                          form.setValue('publicCommentReplies', next)
+                          setActiveReplyIdx(Math.max(0, Math.min(activeReplyIdx, next.length - 1)))
+                        }}
+                        title="Remove reply"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/[0.09] bg-[#0f0f13] text-zinc-400 transition-colors hover:border-white/[0.18] hover:text-white"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    {publicReplies.length < 10 ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = [...publicReplies, '']
+                          form.setValue('publicCommentReplies', next)
+                          setActiveReplyIdx(next.length - 1)
+                        }}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-dashed border-violet-500/40 bg-violet-500/10 px-3 text-xs font-medium text-violet-300 transition-colors hover:bg-violet-500/20"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Add another reply
+                      </button>
+                    ) : null}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetIdx = Math.min(
+                          activeReplyIdx,
+                          Math.max(0, publicReplies.length - 1),
+                        )
+                        const current = publicReplies[targetIdx] ?? ''
+                        const separator =
+                          current && !current.endsWith(' ') ? ' ' : ''
+                        const next = [...publicReplies]
+                        next[targetIdx] = `${current}${separator}@{{username}}`
+                        form.setValue('publicCommentReplies', next)
+                      }}
+                      className="inline-flex h-8 items-center rounded-lg border border-white/[0.1] bg-[#1a1a22] px-2.5 font-mono text-[11px] text-zinc-300 transition-colors hover:border-white/[0.2] hover:text-white"
+                    >
+                      {'{{username}}'}
+                    </button>
+                  </div>
+
+                  <p className="text-[11px] text-zinc-500">
+                    Replies rotate at random to look natural.
+                  </p>
+                </div>
+              ) : null}
             </div>
           ) : null}
 

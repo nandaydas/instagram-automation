@@ -1,6 +1,6 @@
 import * as React from 'react'
 
-type Theme = 'light' | 'dark'
+type Theme = 'dark'
 
 interface ThemeContextValue {
   theme: Theme
@@ -11,27 +11,18 @@ interface ThemeContextValue {
 const ThemeContext = React.createContext<ThemeContextValue | undefined>(undefined)
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = React.useState<Theme>(() => {
-    if (typeof window === 'undefined') return 'light'
-    const stored = window.localStorage.getItem('socialflow.theme')
-    return stored === 'dark' ? 'dark' : 'light'
-  })
-
   React.useEffect(() => {
     const root = document.documentElement
-    root.classList.remove('light', 'dark')
-    root.classList.add(theme)
-    window.localStorage.setItem('socialflow.theme', theme)
-  }, [theme])
+    root.classList.remove('light')
+    root.classList.add('dark')
+    window.localStorage.setItem('socialflow.theme', 'dark')
+  }, [])
 
-  const setTheme = React.useCallback((next: Theme) => setThemeState(next), [])
-  const toggleTheme = React.useCallback(
-    () => setThemeState((prev) => (prev === 'light' ? 'dark' : 'light')),
-    [],
-  )
+  const setTheme = React.useCallback(() => {}, [])
+  const toggleTheme = React.useCallback(() => {}, [])
 
   return (
-    <ThemeContext.Provider value={{ theme, setTheme, toggleTheme }}>
+    <ThemeContext.Provider value={{ theme: 'dark', setTheme, toggleTheme }}>
       {children}
     </ThemeContext.Provider>
   )

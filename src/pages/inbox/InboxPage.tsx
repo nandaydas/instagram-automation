@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot, Clock, Inbox, Search, Send } from 'lucide-react'
+import { useAuth } from '@/app/providers/AuthProvider'
 import { useWorkspace } from '@/app/providers/WorkspaceProvider'
 import { formatRelativeTime, safeErrorMessage } from '@/lib/utils'
 import { generateAiTestReply } from '@/modules/ai/aiService'
@@ -12,6 +13,7 @@ import {
   sendManualReply,
   updateConversationStatus,
 } from '@/modules/messaging/messagingService'
+import { fetchUserDmQuota } from '@/modules/workspaces/workspaceService'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -27,9 +29,19 @@ import {
 import { useToast } from '@/components/ui/toaster'
 
 export function InboxPage() {
+  const { user } = useAuth()
   const { activeWorkspace, canEdit } = useWorkspace()
   const qc = useQueryClient()
   const { toast } = useToast()
+
+  const quotaQuery = useQuery({
+    queryKey: ['user-dm-quota', user?.id],
+    queryFn: () => fetchUserDmQuota(user!.id),
+    enabled: Boolean(user?.id),
+  })
+  const quotaReached = Boolean(
+    quotaQuery.data && quotaQuery.data.dms_sent >= quotaQuery.data.dm_limit,
+  )
 
   const [search, setSearch] = React.useState('')
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
@@ -90,6 +102,7 @@ export function InboxPage() {
           queryKey: ['conversation-messages', activeConversation.id],
         }),
         qc.invalidateQueries({ queryKey: ['conversations'] }),
+        qc.invalidateQueries({ queryKey: ['user-dm-quota'] }),
       ])
     } catch (err) {
       toast({
@@ -289,18 +302,22 @@ export function InboxPage() {
                         value={draft}
                         onChange={(e) => setDraft(e.target.value)}
                         placeholder={
-                          windowOpen
-                            ? 'Write a reply...'
-                            : '24-hour Meta messaging window closed'
+                          quotaReached
+                            ? 'Per-user 10 DM hard limit reached'
+                            : windowOpen
+                              ? 'Write a reply...'
+                              : '24-hour Meta messaging window closed'
                         }
-                        disabled={!windowOpen || sending}
+                        disabled={!windowOpen || quotaReached || sending}
                         className="min-h-[56px] resize-none text-xs"
                       />
                       <div className="flex flex-col gap-1.5">
                         <Button
                           type="submit"
                           size="sm"
-                          disabled={!windowOpen || sending || !draft.trim()}
+                          disabled={
+                            !windowOpen || quotaReached || sending || !draft.trim()
+                          }
                         >
                           <Send className="h-3.5 w-3.5" />
                           Send

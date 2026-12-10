@@ -435,11 +435,12 @@ function BuilderCanvas() {
 
         {/* Canvas */}
         <div
-          className="h-[560px] overflow-hidden rounded-lg border bg-card"
+          className="h-[560px] overflow-hidden rounded-xl border border-white/[0.08] bg-[#0e0e13]"
           onDragOver={(e) => e.preventDefault()}
           onDrop={onDrop}
         >
           <ReactFlow
+            colorMode="dark"
             nodes={nodes}
             edges={edges}
             onNodesChange={onNodesChange}
@@ -450,7 +451,7 @@ function BuilderCanvas() {
             nodeTypes={nodeTypes}
             fitView
           >
-            <Background gap={16} size={1} />
+            <Background color="#272733" gap={18} size={1} />
             <Controls />
             <MiniMap zoomable pannable />
           </ReactFlow>

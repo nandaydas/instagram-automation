@@ -16,22 +16,22 @@ const NODE_META: Record<
   WorkflowNodeType,
   { title: string; icon: typeof Zap; accent: string }
 > = {
-  trigger: { title: 'Trigger', icon: Zap, accent: 'text-amber-600' },
-  condition: { title: 'Condition', icon: Filter, accent: 'text-sky-600' },
+  trigger: { title: 'Trigger', icon: Zap, accent: 'text-amber-400' },
+  condition: { title: 'Condition', icon: Filter, accent: 'text-sky-400' },
   private_reply: {
     title: 'Private Reply',
     icon: MessageSquare,
-    accent: 'text-emerald-600',
+    accent: 'text-emerald-400',
   },
-  send_dm: { title: 'Send DM', icon: Send, accent: 'text-indigo-600' },
-  ai_response: { title: 'AI Response', icon: Bot, accent: 'text-violet-600' },
+  send_dm: { title: 'Send DM', icon: Send, accent: 'text-indigo-400' },
+  ai_response: { title: 'AI Response', icon: Bot, accent: 'text-violet-400' },
   capture_lead: {
     title: 'Capture Lead',
     icon: UserPlus,
-    accent: 'text-teal-600',
+    accent: 'text-teal-400',
   },
-  add_tag: { title: 'Add Tag', icon: Tag, accent: 'text-orange-600' },
-  end: { title: 'End', icon: CheckSquare, accent: 'text-muted-foreground' },
+  add_tag: { title: 'Add Tag', icon: Tag, accent: 'text-orange-400' },
+  end: { title: 'End', icon: CheckSquare, accent: 'text-zinc-400' },
 }
 
 export function WorkflowNodeCard({
