@@ -32,10 +32,10 @@ export const env = {
   supabaseUrl: raw.VITE_SUPABASE_URL ?? '',
   supabaseAnonKey: supabaseKey,
   appUrl:
-    raw.VITE_APP_URL && raw.VITE_APP_URL.length > 0
-      ? raw.VITE_APP_URL
-      : typeof window !== 'undefined'
-        ? window.location.origin
+    typeof window !== 'undefined' && window.location.origin
+      ? window.location.origin
+      : raw.VITE_APP_URL && raw.VITE_APP_URL.length > 0
+        ? raw.VITE_APP_URL
         : 'http://localhost:5173',
   isSupabaseConfigured:
     Boolean(raw.VITE_SUPABASE_URL) &&
