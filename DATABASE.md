@@ -15,7 +15,7 @@ All tables use `uuid` primary keys (`gen_random_uuid()`), `timestamptz` timestam
 | Table | Purpose | Key Columns |
 |---|---|---|
 | `profiles` | Mirror of `auth.users` public user profile | `id (FK auth.users)`, `email`, `full_name`, `avatar_url`, `default_workspace_id` |
-| `user_dm_quotas` | Per-user hard DM quota (`service_role` write-only) | `user_id (PK, FK profiles)`, `dms_sent`, `dm_limit` (default `10`), `updated_at` |
+| `user_dm_quotas` | Per-user hard DM quota (`service_role` write-only) | `user_id (PK, FK profiles)`, `dms_sent`, `dm_limit` (default `100`), `updated_at` |
 | `workspaces` | Tenant boundary for every customer resource | `id`, `name`, `slug (unique)`, `owner_id`, `plan_tier`, `settings (jsonb)` |
 | `workspace_members` | RBAC join table (`owner`, `admin`, `editor`, `viewer`) | `id`, `workspace_id`, `user_id`, `role`, `invited_by`, `joined_at` |
 

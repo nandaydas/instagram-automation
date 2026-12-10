@@ -1,12 +1,14 @@
 import { corsHeaders, errorResponse, jsonResponse } from '../_shared/cors.ts'
 import { verifyMetaWebhookSignature } from '../_shared/crypto.ts'
 import { getSupabaseAdmin } from '../_shared/supabaseAdmin.ts'
+import { findMatchingTriggersForEvent } from '../_shared/triggerMatcher.ts'
 
 export interface NormalizedWebhookEvent {
   igAccountExternalId: string
   eventType:
     | 'comment_created'
     | 'dm_received'
+    | 'postback_received'
     | 'story_reply'
     | 'story_mention'
     | 'unknown'
@@ -67,17 +69,12 @@ export function normalizeMetaWebhookPayload(
       }
     }
 
-    // 2. Messaging array (DMs, story replies, story mentions)
+    // 2. Messaging array (DMs, postbacks, story replies, story mentions)
     const messaging = Array.isArray(entry.messaging)
       ? (entry.messaging as Array<Record<string, unknown>>)
       : []
 
     for (const msgEvent of messaging) {
-      const message = (msgEvent.message ?? {}) as Record<string, unknown>
-      if (!message || message.is_echo === true) {
-        continue
-      }
-
       const sender = (msgEvent.sender ?? {}) as Record<string, unknown>
       const recipient = (msgEvent.recipient ?? {}) as Record<string, unknown>
       const senderId = String(sender.id ?? '')
@@ -87,10 +84,52 @@ export function normalizeMetaWebhookPayload(
         continue
       }
 
+      const ts = msgEvent.timestamp
+        ? new Date(Number(msgEvent.timestamp)).toISOString()
+        : new Date().toISOString()
+
+      const postback =
+        msgEvent.postback && typeof msgEvent.postback === 'object'
+          ? (msgEvent.postback as Record<string, unknown>)
+          : null
+
+      if (postback) {
+        const mid = postback.mid
+          ? String(postback.mid)
+          : `pb_${senderId}_${String(msgEvent.timestamp ?? Date.now())}`
+        const title = String(postback.title ?? '')
+        const pbPayload = String(postback.payload ?? '')
+
+        events.push({
+          igAccountExternalId: recipientId || entryAccountId,
+          eventType: 'postback_received',
+          externalEventId: mid,
+          normalizedEvent: {
+            messageId: mid,
+            text: title,
+            postbackTitle: title,
+            postbackPayload: pbPayload,
+            senderIgUserId: senderId,
+            recipientIgUserId: recipientId,
+            createdAt: ts,
+          },
+        })
+        continue
+      }
+
+      const message = (msgEvent.message ?? {}) as Record<string, unknown>
+      if (!message || message.is_echo === true) {
+        continue
+      }
+
       const attachments = Array.isArray(message.attachments)
         ? (message.attachments as Array<Record<string, unknown>>)
         : []
       const replyTo = (message.reply_to ?? {}) as Record<string, unknown>
+      const quickReply =
+        message.quick_reply && typeof message.quick_reply === 'object'
+          ? (message.quick_reply as Record<string, unknown>)
+          : null
       const hasStoryReply = Boolean(replyTo.story)
       const hasStoryMention = attachments.some(
         (att) => att.type === 'story_mention',
@@ -103,9 +142,6 @@ export function normalizeMetaWebhookPayload(
           : 'dm_received'
 
       const mid = message.mid ? String(message.mid) : null
-      const ts = msgEvent.timestamp
-        ? new Date(Number(msgEvent.timestamp)).toISOString()
-        : new Date().toISOString()
 
       events.push({
         igAccountExternalId: recipientId || entryAccountId,
@@ -114,6 +150,9 @@ export function normalizeMetaWebhookPayload(
         normalizedEvent: {
           messageId: mid,
           text: String(message.text ?? ''),
+          quickReplyPayload: quickReply?.payload
+            ? String(quickReply.payload)
+            : null,
           senderIgUserId: senderId,
           recipientIgUserId: recipientId,
           replyToStory: replyTo.story ?? null,
@@ -232,6 +271,11 @@ Deno.serve(async (req) => {
     const insertedIds: string[] = []
 
     for (const evt of normalizedEvents) {
+      const isSelfComment = Boolean(evt.normalizedEvent.isSelfComment)
+      if (isSelfComment) {
+        continue
+      }
+
       const { data: account } = await admin
         .from('instagram_accounts')
         .select('id, workspace_id')
@@ -241,30 +285,41 @@ Deno.serve(async (req) => {
         .eq('status', 'connected')
         .maybeSingle()
 
-      const isSelfComment = Boolean(evt.normalizedEvent.isSelfComment)
-      const status = !account
-        ? 'ignored'
-        : isSelfComment
-          ? 'ignored'
-          : 'pending'
-      const errorMessage = !account
-        ? 'No connected Instagram account found'
-        : isSelfComment
-          ? 'Self-comment skipped: test with a separate Instagram Tester account'
-          : null
+      if (!account) {
+        continue
+      }
+
+      // Skip storing non-matching comments or calling automation-executor for them
+      if (evt.eventType === 'comment_created') {
+        const { matches } = await findMatchingTriggersForEvent(admin, {
+          workspaceId: account.workspace_id,
+          instagramAccountId: account.id,
+          eventType: evt.eventType,
+          text: String(evt.normalizedEvent.text ?? ''),
+          mediaId: evt.normalizedEvent.mediaId
+            ? String(evt.normalizedEvent.mediaId)
+            : null,
+          mediaProductType: evt.normalizedEvent.mediaProductType
+            ? String(evt.normalizedEvent.mediaProductType)
+            : null,
+        })
+        if (matches.length === 0) {
+          continue
+        }
+      }
 
       const { data: inserted, error: insertErr } = await admin
         .from('webhook_events')
         .insert({
-          workspace_id: account?.workspace_id ?? null,
-          instagram_account_id: account?.id ?? null,
+          workspace_id: account.workspace_id,
+          instagram_account_id: account.id,
           ig_account_external_id: evt.igAccountExternalId,
           event_type: evt.eventType,
           external_event_id: evt.externalEventId,
-          payload,
+          payload: {},
           normalized_event: evt.normalizedEvent,
-          status,
-          error_message: errorMessage,
+          status: 'pending',
+          error_message: null,
         })
         .select('id')
         .maybeSingle()
@@ -277,7 +332,7 @@ Deno.serve(async (req) => {
         continue
       }
 
-      if (inserted?.id && account && !isSelfComment) {
+      if (inserted?.id) {
         insertedIds.push(inserted.id)
       }
     }

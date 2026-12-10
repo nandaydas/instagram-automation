@@ -23,6 +23,7 @@ import {
   requireWorkspaceRole,
 } from '../_shared/supabaseAdmin.ts'
 import { refundDmQuota, reserveDmQuota } from '../_shared/dmQuota.ts'
+import { findMatchingTriggersForEvent } from '../_shared/triggerMatcher.ts'
 
 function buildWorkspaceSlug(username: string): string {
   const cleaned = username
@@ -725,6 +726,23 @@ Deno.serve(async (req) => {
                 ? new Date(String(c.timestamp)).toISOString()
                 : new Date().toISOString()
 
+              const mediaProductType = item.media_product_type
+                ? String(item.media_product_type)
+                : null
+
+              const { matches } = await findMatchingTriggersForEvent(admin, {
+                workspaceId,
+                instagramAccountId: String(account.id),
+                eventType: 'comment_created',
+                text: String(c.text ?? ''),
+                mediaId,
+                mediaProductType,
+                onlyAutomationId: automationId ?? null,
+              })
+              if (matches.length === 0) {
+                continue
+              }
+
               const { data: inserted, error: insErr } = await admin
                 .from('webhook_events')
                 .insert({
@@ -733,15 +751,13 @@ Deno.serve(async (req) => {
                   ig_account_external_id: account.ig_user_id,
                   event_type: 'comment_created',
                   external_event_id: commentId,
-                  payload: { source: 'api_comment_sync', media: item, comment: c },
+                  payload: {},
                   normalized_event: {
                     commentId,
                     parentId: null,
                     text: String(c.text ?? ''),
                     mediaId,
-                    mediaProductType: item.media_product_type
-                      ? String(item.media_product_type)
-                      : null,
+                    mediaProductType,
                     senderIgUserId: fromId,
                     senderUsername: fromUsername,
                     isSelfComment: false,

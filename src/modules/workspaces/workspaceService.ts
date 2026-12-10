@@ -125,7 +125,7 @@ export async function fetchUserDmQuota(userId: string): Promise<UserDmQuota> {
     return {
       user_id: userId,
       dms_sent: 0,
-      dm_limit: 10,
+      dm_limit: 100,
       updated_at: new Date().toISOString(),
     }
   }

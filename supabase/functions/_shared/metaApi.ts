@@ -397,15 +397,16 @@ export async function sendPublicCommentReply(params: {
   return { id: String(data.id ?? '') }
 }
 
-export interface LinkButtonConfig {
-  title: string
-  url: string
-}
+export type MessageButtonConfig =
+  | { type?: 'web_url'; title: string; url: string }
+  | { type: 'postback'; title: string; payload: string }
+
+export type LinkButtonConfig = MessageButtonConfig
 
 export interface SendMessageResult {
   message_id: string
   recipient_id?: string
-  deliveryMode: 'button' | 'text' | 'text_fallback'
+  deliveryMode: 'button' | 'quick_reply' | 'text' | 'text_fallback'
 }
 
 async function sendInstagramMessage(params: {
@@ -413,7 +414,7 @@ async function sendInstagramMessage(params: {
   igUserId: string
   recipient: { comment_id: string } | { id: string }
   text: string
-  button?: LinkButtonConfig | null
+  button?: MessageButtonConfig | null
   fallbackText?: string
   mode?: MetaAuthMode
   defaultError: string
@@ -437,11 +438,24 @@ async function sendInstagramMessage(params: {
     return { res, data }
   }
 
-  if (params.button?.url) {
+  if (params.button) {
     const buttonText =
-      (params.text.trim() || 'Tap the button below to open your link:').slice(0, 640)
+      (params.text.trim() || 'Tap the button below to continue:').slice(0, 640)
     const buttonTitle =
       (params.button.title.trim() || 'Open Link').slice(0, 20)
+
+    const metaButton =
+      params.button.type === 'postback'
+        ? {
+            type: 'postback',
+            title: buttonTitle,
+            payload: params.button.payload,
+          }
+        : {
+            type: 'web_url',
+            url: params.button.url,
+            title: buttonTitle,
+          }
 
     const { res, data } = await postPayload({
       attachment: {
@@ -449,13 +463,7 @@ async function sendInstagramMessage(params: {
         payload: {
           template_type: 'button',
           text: buttonText,
-          buttons: [
-            {
-              type: 'web_url',
-              url: params.button.url,
-              title: buttonTitle,
-            },
-          ],
+          buttons: [metaButton],
         },
       },
     })
@@ -470,13 +478,43 @@ async function sendInstagramMessage(params: {
 
     const subcode = Number(data.error?.error_subcode ?? 0)
     const errMessage = String(data.error?.message ?? params.defaultError)
-    console.warn('Meta Button Template send failed, attempting plain text fallback:', {
+    console.warn('Meta Button Template send failed, attempting fallback:', {
       code: data.error?.code,
       subcode,
       errMessage,
     })
 
-    const fallback = (params.fallbackText ?? `${buttonText}\n\n${params.button.url}`).trim()
+    if (params.button.type === 'postback') {
+      const qrRetry = await postPayload({
+        text: buttonText,
+        quick_replies: [
+          {
+            content_type: 'text',
+            title: buttonTitle,
+            payload: params.button.payload,
+          },
+        ],
+      })
+      if (qrRetry.res.ok) {
+        return {
+          message_id: String(qrRetry.data.message_id ?? qrRetry.data.id ?? ''),
+          recipient_id: qrRetry.data.recipient_id
+            ? String(qrRetry.data.recipient_id)
+            : undefined,
+          deliveryMode: 'quick_reply',
+        }
+      }
+      if (subcode === 1545133) {
+        throw new Error(
+          'Meta blocked the interactive Opening DM on this initial private reply (error 1545133 — commenter may not follow this account). Disable "An opening DM" and switch Link Display Style to "Formatted Text" for non-followers.',
+        )
+      }
+      throw new Error(String(qrRetry.data.error?.message ?? errMessage))
+    }
+
+    const fallback = (
+      params.fallbackText ?? `${buttonText}\n\n${params.button.url}`
+    ).trim()
     const retry = await postPayload({ text: fallback })
     if (retry.res.ok) {
       return {
@@ -557,13 +595,25 @@ export async function subscribeAppToWebhooks(params: {
   mode?: MetaAuthMode
 }): Promise<boolean> {
   const base = getGraphBaseUrl(params.mode ?? 'instagram_login')
-  const fields = params.subscribedFields ?? ['comments', 'messages']
-  const url = new URL(`${base}/${encodeURIComponent(params.igUserId)}/subscribed_apps`)
-  url.searchParams.set('subscribed_fields', fields.join(','))
-  url.searchParams.set('access_token', params.accessToken)
+  const attemptSubscribe = async (fields: string[]) => {
+    const url = new URL(`${base}/${encodeURIComponent(params.igUserId)}/subscribed_apps`)
+    url.searchParams.set('subscribed_fields', fields.join(','))
+    url.searchParams.set('access_token', params.accessToken)
+    const res = await fetch(url.toString(), { method: 'POST' })
+    if (!res.ok) return false
+    const data = await res.json()
+    return Boolean(data.success)
+  }
 
-  const res = await fetch(url.toString(), { method: 'POST' })
-  if (!res.ok) return false
-  const data = await res.json()
-  return Boolean(data.success)
+  if (params.subscribedFields) {
+    return attemptSubscribe(params.subscribedFields)
+  }
+
+  const okWithPostbacks = await attemptSubscribe([
+    'comments',
+    'messages',
+    'messaging_postbacks',
+  ])
+  if (okWithPostbacks) return true
+  return attemptSubscribe(['comments', 'messages'])
 }

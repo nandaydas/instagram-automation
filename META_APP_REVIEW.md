@@ -21,6 +21,7 @@ To move SocialFlow from Development Mode to Live Production with Meta's **Instag
 3. **Subscribed Fields**:
    - `comments`
    - `messages`
+   - `messaging_postbacks` (required for 2-step Opening DM postback buttons)
    - `live_comments` (optional)
 4. **Signature Security**: Every `POST` request is verified against `X-Hub-Signature-256` using `META_APP_SECRET` and/or `META_INSTAGRAM_APP_SECRET` over raw request bytes.
 

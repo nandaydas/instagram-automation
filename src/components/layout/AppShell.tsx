@@ -68,6 +68,8 @@ const NAV_ITEMS = [
 
 function resolvePageTitle(pathname: string): string {
   if (pathname === '/') return 'Home'
+  if (pathname === '/automations/new') return 'New Automation'
+  if (pathname.startsWith('/automations/')) return 'Edit Automation'
   if (pathname.startsWith('/builder')) return 'Workflow Builder'
   const match = NAV_ITEMS.find((item) => item.to !== '/' && pathname.startsWith(item.to))
   return match?.title ?? 'SocialFlow'
@@ -134,7 +136,7 @@ export function AppShell() {
   })
 
   const dmsSent = quotaQuery.data?.dms_sent ?? 0
-  const dmLimit = quotaQuery.data?.dm_limit ?? 10
+  const dmLimit = quotaQuery.data?.dm_limit ?? 100
   const quotaPct = dmLimit > 0 ? Math.min(100, Math.round((dmsSent / dmLimit) * 100)) : 100
   const quotaExhausted = dmsSent >= dmLimit
 

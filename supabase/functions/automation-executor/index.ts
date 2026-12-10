@@ -3,13 +3,12 @@ import { decryptSecret } from '../_shared/crypto.ts'
 import { createAiProvider } from '../_shared/aiProvider.ts'
 import {
   buildAutomationMessage,
-  evaluateKeywordCondition,
   isWithinSevenDayPrivateReplyWindow,
   isWithinTwentyFourHourMessagingWindow,
   pickRandomPublicReply,
   type LinkDisplayStyle,
-  type MatchMode,
 } from '../_shared/automationMatcher.ts'
+import { findMatchingTriggersForEvent } from '../_shared/triggerMatcher.ts'
 import {
   sendDirectMessage,
   sendPrivateCommentReply,
@@ -35,22 +34,6 @@ async function resolveAccessToken(
     .maybeSingle()
   if (!data?.encrypted_access_token) return null
   return decryptSecret(data.encrypted_access_token, encryptionKey)
-}
-
-function mapEventTypeToTriggerTypes(eventType: string, mediaProductType?: string | null): string[] {
-  switch (eventType) {
-    case 'comment_created':
-      if (mediaProductType === 'REELS') return ['reel_comment', 'post_comment']
-      return ['post_comment', 'reel_comment']
-    case 'dm_received':
-      return ['dm_keyword', 'dm_received']
-    case 'story_reply':
-      return ['story_reply']
-    case 'story_mention':
-      return ['story_mention']
-    default:
-      return []
-  }
 }
 
 async function processWebhookEvent(
@@ -92,7 +75,7 @@ async function processWebhookEvent(
   const messageId = normalized.messageId ? String(normalized.messageId) : null
   const createdAtIso = String(normalized.createdAt ?? evt.received_at ?? new Date().toISOString())
 
-  // 1. Upsert Contact
+  // 1. Upsert Contact (never overwrite existing username with null on DM/postback)
   const { data: contact, error: contactErr } = await admin
     .from('contacts')
     .upsert(
@@ -100,7 +83,7 @@ async function processWebhookEvent(
         workspace_id: evt.workspace_id,
         instagram_account_id: evt.instagram_account_id,
         ig_user_id: senderIgUserId || `anon_${evt.id}`,
-        username: senderUsername,
+        ...(senderUsername ? { username: senderUsername } : {}),
         last_interaction_at: new Date().toISOString(),
       },
       { onConflict: 'workspace_id,instagram_account_id,ig_user_id' },
@@ -112,9 +95,10 @@ async function processWebhookEvent(
     throw new Error(contactErr?.message ?? 'Failed to upsert contact')
   }
 
-  // 2. Upsert Conversation & log inbound message for DM / Story events
+  // 2. Upsert Conversation & log inbound message for DM / Postback / Story events
   const isDmStyleEvent =
     evt.event_type === 'dm_received' ||
+    evt.event_type === 'postback_received' ||
     evt.event_type === 'story_reply' ||
     evt.event_type === 'story_mention'
 
@@ -153,54 +137,38 @@ async function processWebhookEvent(
             ? 'story_mention'
             : 'text',
       body: incomingText || `[${evt.event_type}]`,
-      metadata: normalized,
+      metadata: {},
       status: 'delivered',
     })
   }
 
-  // 3. Find matching active automations
-  const candidateTriggers = mapEventTypeToTriggerTypes(
-    evt.event_type,
-    normalized.mediaProductType ? String(normalized.mediaProductType) : null,
-  )
+  // 3. Find matching active automations via shared trigger matcher
+  const postbackPayload = String(
+    normalized.postbackPayload ?? normalized.quickReplyPayload ?? '',
+  ).trim()
 
-  const { data: triggers } = await admin
-    .from('automation_triggers')
-    .select('*, automation:automations(*)')
-    .eq('instagram_account_id', evt.instagram_account_id)
-    .eq('is_active', true)
-    .in('trigger_type', candidateTriggers)
-
-  const matchedAutomations: Array<{
-    automation: Record<string, unknown>
-    trigger: Record<string, unknown>
-  }> = []
-
-  for (const trg of triggers ?? []) {
-    const auto = trg.automation as Record<string, unknown> | null
-    if (!auto || auto.status !== 'active') continue
-
-    const evalRes = evaluateKeywordCondition(
-      incomingText,
-      {
-        matchMode: (trg.match_mode as MatchMode) ?? 'any',
-        keywords: (trg.keywords as string[]) ?? [],
-        excludedKeywords: (trg.excluded_keywords as string[]) ?? [],
-        caseSensitive: Boolean(trg.case_sensitive),
-        targetMediaId: trg.target_media_id ? String(trg.target_media_id) : null,
-      },
+  const { isOpeningDmCompletion, matches: matchedAutomations } =
+    await findMatchingTriggersForEvent(admin, {
+      workspaceId: evt.workspace_id,
+      instagramAccountId: evt.instagram_account_id,
+      eventType: evt.event_type,
+      text: incomingText,
       mediaId,
-    )
-
-    if (evalRes.matched) {
-      matchedAutomations.push({ automation: auto, trigger: trg })
-    }
-  }
+      mediaProductType: normalized.mediaProductType
+        ? String(normalized.mediaProductType)
+        : null,
+      postbackPayload,
+    })
 
   if (matchedAutomations.length === 0) {
     await admin
       .from('webhook_events')
-      .update({ status: 'processed', processed_at: new Date().toISOString() })
+      .update({
+        status: 'processed',
+        payload: {},
+        normalized_event: {},
+        processed_at: new Date().toISOString(),
+      })
       .eq('id', evt.id)
     return { processed: true, matched: 0 }
   }
@@ -287,66 +255,100 @@ async function processWebhookEvent(
         ? String(simpleConfig.linkButtonText)
         : 'Open Link'
 
-      const built = buildAutomationMessage({
-        template: String(simpleConfig.privateReplyText ?? ''),
-        username: contact.username,
-        displayName: contact.display_name,
-        trackedUrl,
-        keyword: ((trigger.keywords as string[]) ?? [])[0] ?? '',
-        linkStyle,
-        linkButtonText,
-      })
+      const useOpeningDm =
+        !isOpeningDmCompletion && Boolean(simpleConfig.openingDmEnabled)
 
-      let replyBody = built.text
-      let fallbackText = built.fallbackText
-      let replyButton = built.button
+      let replyBody: string
+      let fallbackText: string
+      let replyButton:
+        | { type?: 'web_url'; title: string; url: string }
+        | { type: 'postback'; title: string; payload: string }
+        | null = null
 
-      // Optional AI reply
-      if (simpleConfig.useAiReply) {
-        const [{ data: aiSettings }, { data: aiKnowledge }] = await Promise.all([
-          admin
-            .from('ai_settings')
-            .select('*')
-            .eq('workspace_id', evt.workspace_id)
-            .maybeSingle(),
-          admin
-            .from('ai_knowledge')
-            .select('title, category, content')
-            .eq('workspace_id', evt.workspace_id)
-            .eq('is_active', true),
-        ])
+      if (useOpeningDm) {
+        const openingBuilt = buildAutomationMessage({
+          template: String(
+            simpleConfig.openingDmText ||
+              'Hey @{{username}}! 👋 Thanks so much for your interest. Tap below to get the link ✨',
+          ),
+          username: contact.username,
+          displayName: contact.display_name,
+          keyword: ((trigger.keywords as string[]) ?? [])[0] ?? '',
+        })
+        const openingBtnTitle =
+          String(simpleConfig.openingDmButtonText || 'Send me the link')
+            .trim()
+            .slice(0, 20) || 'Send me the link'
 
-        if (aiSettings?.enabled) {
-          const provider = createAiProvider()
-          const aiRes = await provider.generateReply({
-            userMessage: incomingText || 'Hello',
-            tone: aiSettings.tone ?? 'friendly',
-            systemInstructions: aiSettings.system_instructions ?? '',
-            fallbackMessage:
-              replyBody ||
-              aiSettings.fallback_message ||
-              'Thanks for reaching out!',
-            knowledgeEntries: aiKnowledge ?? [],
-            conversationHistory: [],
-            model: aiSettings.model,
-          })
-          const aiBuilt = buildAutomationMessage({
-            template: aiRes.replyText,
-            username: contact.username,
-            displayName: contact.display_name,
-            trackedUrl,
-            keyword: ((trigger.keywords as string[]) ?? [])[0] ?? '',
-            linkStyle,
-            linkButtonText,
-          })
-          replyBody = aiBuilt.text
-          fallbackText = aiBuilt.fallbackText
-          replyButton = aiBuilt.button
-          actionsTaken.push({
-            type: 'ai_response',
-            provider: aiRes.provider,
-            usedFallback: aiRes.usedFallback,
-          })
+        replyBody = openingBuilt.text
+        fallbackText = openingBuilt.text
+        replyButton = {
+          type: 'postback',
+          title: openingBtnTitle,
+          payload: `SF_OPEN:${automationId}`,
+        }
+      } else {
+        const built = buildAutomationMessage({
+          template: String(simpleConfig.privateReplyText ?? ''),
+          username: contact.username,
+          displayName: contact.display_name,
+          trackedUrl,
+          keyword: ((trigger.keywords as string[]) ?? [])[0] ?? '',
+          linkStyle,
+          linkButtonText,
+        })
+
+        replyBody = built.text
+        fallbackText = built.fallbackText
+        replyButton = built.button
+
+        // Optional AI reply
+        if (simpleConfig.useAiReply) {
+          const [{ data: aiSettings }, { data: aiKnowledge }] = await Promise.all([
+            admin
+              .from('ai_settings')
+              .select('*')
+              .eq('workspace_id', evt.workspace_id)
+              .maybeSingle(),
+            admin
+              .from('ai_knowledge')
+              .select('title, category, content')
+              .eq('workspace_id', evt.workspace_id)
+              .eq('is_active', true),
+          ])
+
+          if (aiSettings?.enabled) {
+            const provider = createAiProvider()
+            const aiRes = await provider.generateReply({
+              userMessage: incomingText || 'Hello',
+              tone: aiSettings.tone ?? 'friendly',
+              systemInstructions: aiSettings.system_instructions ?? '',
+              fallbackMessage:
+                replyBody ||
+                aiSettings.fallback_message ||
+                'Thanks for reaching out!',
+              knowledgeEntries: aiKnowledge ?? [],
+              conversationHistory: [],
+              model: aiSettings.model,
+            })
+            const aiBuilt = buildAutomationMessage({
+              template: aiRes.replyText,
+              username: contact.username,
+              displayName: contact.display_name,
+              trackedUrl,
+              keyword: ((trigger.keywords as string[]) ?? [])[0] ?? '',
+              linkStyle,
+              linkButtonText,
+            })
+            replyBody = aiBuilt.text
+            fallbackText = aiBuilt.fallbackText
+            replyButton = aiBuilt.button
+            actionsTaken.push({
+              type: 'ai_response',
+              provider: aiRes.provider,
+              usedFallback: aiRes.usedFallback,
+            })
+          }
         }
       }
 
@@ -354,7 +356,7 @@ async function processWebhookEvent(
         replyBody = 'Thanks for reaching out!'
       }
 
-      // Execute Send Private Reply / Send DM (enforcing per-user 10-DM hard limit)
+      // Execute Send Private Reply / Send DM (enforcing per-user 100-DM hard limit)
       const apiMode =
         igAccount?.account_type === 'UNIFIED_BUSINESS' ? 'unified' : 'instagram_login'
 
@@ -373,7 +375,9 @@ async function processWebhookEvent(
         )
       }
 
-      let sendResult: { deliveryMode: 'button' | 'text' | 'text_fallback' }
+      let sendResult: {
+        deliveryMode: 'button' | 'quick_reply' | 'text' | 'text_fallback'
+      }
 
       try {
         if (evt.event_type === 'comment_created' && commentId) {
@@ -413,9 +417,12 @@ async function processWebhookEvent(
           }
           actionsTaken.push({
             type: 'private_reply',
+            step: useOpeningDm ? 'opening_dm' : 'single_dm',
             body: sendResult.deliveryMode === 'text_fallback' ? fallbackText : replyBody,
             deliveryMode: sendResult.deliveryMode,
-            ...(replyButton && sendResult.deliveryMode === 'button'
+            ...(replyButton &&
+            (sendResult.deliveryMode === 'button' ||
+              sendResult.deliveryMode === 'quick_reply')
               ? { button: replyButton }
               : {}),
           })
@@ -431,9 +438,16 @@ async function processWebhookEvent(
           })
           actionsTaken.push({
             type: 'send_dm',
+            step: useOpeningDm
+              ? 'opening_dm'
+              : isOpeningDmCompletion
+                ? 'final_dm'
+                : 'single_dm',
             body: sendResult.deliveryMode === 'text_fallback' ? fallbackText : replyBody,
             deliveryMode: sendResult.deliveryMode,
-            ...(replyButton && sendResult.deliveryMode === 'button'
+            ...(replyButton &&
+            (sendResult.deliveryMode === 'button' ||
+              sendResult.deliveryMode === 'quick_reply')
               ? { button: replyButton }
               : {}),
           })
@@ -446,6 +460,11 @@ async function processWebhookEvent(
       const loggedBody =
         sendResult.deliveryMode === 'text_fallback' ? fallbackText : replyBody
 
+      const hasButtonMetadata =
+        replyButton &&
+        (sendResult.deliveryMode === 'button' ||
+          sendResult.deliveryMode === 'quick_reply')
+
       // Log outbound message in conversation_messages
       if (conversation) {
         await admin.from('conversation_messages').insert({
@@ -455,10 +474,7 @@ async function processWebhookEvent(
           message_type:
             evt.event_type === 'comment_created' ? 'private_reply' : 'text',
           body: loggedBody,
-          metadata:
-            replyButton && sendResult.deliveryMode === 'button'
-              ? { linkButton: replyButton }
-              : {},
+          metadata: hasButtonMetadata ? { linkButton: replyButton } : {},
           automation_id: automationId,
           status: 'sent',
         })
@@ -501,8 +517,8 @@ async function processWebhookEvent(
         }
       }
 
-      // Optional Lead Capture
-      if (simpleConfig.captureLead) {
+      // Optional Lead Capture (runs on final DM delivery)
+      if (simpleConfig.captureLead && !useOpeningDm) {
         const emailMatch = incomingText.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)
         await admin.from('leads').insert({
           workspace_id: evt.workspace_id,
@@ -584,8 +600,28 @@ async function processWebhookEvent(
 
   await admin
     .from('webhook_events')
-    .update({ status: 'processed', processed_at: new Date().toISOString() })
+    .update({
+      status: 'processed',
+      payload: {},
+      normalized_event: {},
+      processed_at: new Date().toISOString(),
+    })
     .eq('id', evt.id)
+
+  // Periodically prune expired webhook_events (>14d) & oauth_states without extra cron infra
+  if (Math.random() < 0.04) {
+    const prunePromise = admin.rpc('prune_old_webhook_events', {
+      p_retention_days: 14,
+    })
+    const edgeRuntime = (globalThis as unknown as {
+      EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void }
+    }).EdgeRuntime
+    if (edgeRuntime?.waitUntil) {
+      edgeRuntime.waitUntil(prunePromise)
+    } else {
+      await prunePromise
+    }
+  }
 
   return { processed: true, results: executionResults }
 }

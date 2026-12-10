@@ -21,6 +21,11 @@ const AutomationsPage = React.lazy(() =>
     default: m.AutomationsPage,
   })),
 )
+const AutomationEditorPage = React.lazy(() =>
+  import('@/pages/automations/AutomationEditorPage').then((m) => ({
+    default: m.AutomationEditorPage,
+  })),
+)
 const WorkflowBuilderPage = React.lazy(() =>
   import('@/pages/automations/WorkflowBuilderPage').then((m) => ({
     default: m.WorkflowBuilderPage,
@@ -101,6 +106,14 @@ export function App() {
                       <Route element={<AppShell />}>
                         <Route path="/" element={<OverviewPage />} />
                         <Route path="/automations" element={<AutomationsPage />} />
+                        <Route
+                          path="/automations/new"
+                          element={<AutomationEditorPage />}
+                        />
+                        <Route
+                          path="/automations/:automationId"
+                          element={<AutomationEditorPage />}
+                        />
                         <Route path="/builder" element={<WorkflowBuilderPage />} />
                         <Route
                           path="/builder/:automationId"

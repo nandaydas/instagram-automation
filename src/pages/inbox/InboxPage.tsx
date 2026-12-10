@@ -266,19 +266,31 @@ export function InboxPage() {
                           }`}
                         >
                           <p className="whitespace-pre-wrap px-3.5 py-2">{msg.body}</p>
-                          {linkButton?.url ? (
-                            <a
-                              href={linkButton.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className={`block border-t px-3.5 py-1.5 text-center font-medium underline-offset-2 hover:underline ${
-                                isOutbound
-                                  ? 'border-primary-foreground/20 bg-primary-foreground/10 text-primary-foreground'
-                                  : 'bg-background text-primary'
-                              }`}
-                            >
-                              {linkButton.title || 'Open Link'}
-                            </a>
+                          {linkButton?.title || linkButton?.url ? (
+                            linkButton.url ? (
+                              <a
+                                href={linkButton.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className={`block border-t px-3.5 py-1.5 text-center font-medium underline-offset-2 hover:underline ${
+                                  isOutbound
+                                    ? 'border-primary-foreground/20 bg-primary-foreground/10 text-primary-foreground'
+                                    : 'bg-background text-primary'
+                                }`}
+                              >
+                                {linkButton.title || 'Open Link'}
+                              </a>
+                            ) : (
+                              <div
+                                className={`border-t px-3.5 py-1.5 text-center font-medium ${
+                                  isOutbound
+                                    ? 'border-primary-foreground/20 bg-primary-foreground/10 text-primary-foreground'
+                                    : 'bg-background text-zinc-200'
+                                }`}
+                              >
+                                {linkButton.title}
+                              </div>
+                            )
                           ) : null}
                         </div>
                         <span className="mt-1 text-[10px] text-muted-foreground">
@@ -303,7 +315,7 @@ export function InboxPage() {
                         onChange={(e) => setDraft(e.target.value)}
                         placeholder={
                           quotaReached
-                            ? 'Per-user 10 DM hard limit reached'
+                            ? `Per-user ${quotaQuery.data?.dm_limit ?? 100} DM hard limit reached`
                             : windowOpen
                               ? 'Write a reply...'
                               : '24-hour Meta messaging window closed'

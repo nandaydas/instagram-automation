@@ -80,6 +80,9 @@ export interface SimpleAutomationConfig {
   caseSensitive: boolean
   targetMediaId?: string | null
   privateReplyText: string
+  openingDmEnabled?: boolean
+  openingDmText?: string
+  openingDmButtonText?: string
   publicCommentReplyText?: string
   publicCommentReplies?: string[]
   publicCommentReplyEnabled?: boolean

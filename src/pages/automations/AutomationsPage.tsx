@@ -36,7 +36,6 @@ import {
   type InstagramMediaItem,
 } from '@/modules/instagram/instagramService'
 import type { Automation, TriggerType } from '@/types/domain'
-import { SimpleAutomationDialog } from '@/components/automations/SimpleAutomationDialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -94,8 +93,6 @@ export function AutomationsPage() {
   const [triggerFilter, setTriggerFilter] = React.useState('all')
   const [statusFilter, setStatusFilter] = React.useState('all')
   const [execFilter, setExecFilter] = React.useState('all')
-  const [dialogOpen, setDialogOpen] = React.useState(false)
-  const [editing, setEditing] = React.useState<Automation | null>(null)
   const [syncingAutomationId, setSyncingAutomationId] = React.useState<string | null>(
     null,
   )
@@ -270,17 +267,19 @@ export function AutomationsPage() {
             </Link>
           </Button>
           {canEdit ? (
-            <Button
-              size="sm"
-              disabled={accounts.length === 0}
-              onClick={() => {
-                setEditing(null)
-                setDialogOpen(true)
-              }}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              New automation
-            </Button>
+            accounts.length === 0 ? (
+              <Button size="sm" disabled>
+                <Plus className="h-3.5 w-3.5" />
+                New automation
+              </Button>
+            ) : (
+              <Button size="sm" asChild>
+                <Link to="/automations/new">
+                  <Plus className="h-3.5 w-3.5" />
+                  New automation
+                </Link>
+              </Button>
+            )
           ) : null}
         </div>
       </div>
@@ -400,15 +399,11 @@ export function AutomationsPage() {
                     <Link to="/accounts">Go to Instagram Accounts</Link>
                   </Button>
                 ) : allAutomations.length === 0 && canEdit ? (
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      setEditing(null)
-                      setDialogOpen(true)
-                    }}
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    New automation
+                  <Button size="sm" asChild>
+                    <Link to="/automations/new">
+                      <Plus className="h-3.5 w-3.5" />
+                      New automation
+                    </Link>
                   </Button>
                 ) : null
               }
@@ -480,9 +475,12 @@ export function AutomationsPage() {
                                 : auto.status.toUpperCase()}
                             </Badge>
 
-                            <span className="truncate text-sm font-semibold text-white">
+                            <Link
+                              to={`/automations/${auto.id}`}
+                              className="truncate text-sm font-semibold text-white transition-colors hover:text-violet-300"
+                            >
                               {auto.name}
-                            </span>
+                            </Link>
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
@@ -607,13 +605,12 @@ export function AutomationsPage() {
                               variant="outline"
                               size="icon"
                               className="h-8 w-8"
-                              onClick={() => {
-                                setEditing(auto)
-                                setDialogOpen(true)
-                              }}
+                              asChild
                               title="Edit"
                             >
-                              <Pencil className="h-3.5 w-3.5" />
+                              <Link to={`/automations/${auto.id}`}>
+                                <Pencil className="h-3.5 w-3.5" />
+                              </Link>
                             </Button>
                             <Button
                               variant="outline"
@@ -720,18 +717,6 @@ export function AutomationsPage() {
           </Card>
         </TabsContent>
       </Tabs>
-
-      {activeWorkspace ? (
-        <SimpleAutomationDialog
-          open={dialogOpen}
-          onOpenChange={setDialogOpen}
-          workspaceId={activeWorkspace.id}
-          userId={user?.id}
-          accounts={accounts}
-          editing={editing}
-          onSaved={refresh}
-        />
-      ) : null}
     </div>
   )
 }

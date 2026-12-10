@@ -29,7 +29,7 @@ export async function reserveDmQuota(
     allowed: Boolean(row.allowed),
     userId: row.user_id ? String(row.user_id) : undefined,
     dmsSent: Number(row.dms_sent ?? 0),
-    dmLimit: Number(row.dm_limit ?? 10),
+    dmLimit: Number(row.dm_limit ?? 100),
     reason: row.reason ? String(row.reason) : undefined,
   }
 }
