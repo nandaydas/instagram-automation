@@ -114,6 +114,17 @@ export async function disconnectInstagramAccount(
   return res.account
 }
 
+export async function deleteInstagramAccount(
+  workspaceId: string,
+  accountId: string,
+): Promise<{ deleted: boolean; deletedWorkspace: boolean; accountId: string }> {
+  return invokeOAuthFunction({
+    action: 'delete',
+    workspaceId,
+    accountId,
+  })
+}
+
 export interface CommentSyncResult {
   scannedMedia: number
   totalCommentsSeen: number

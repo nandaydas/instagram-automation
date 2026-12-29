@@ -47,8 +47,8 @@ export function buildAuthorizeUrl(params: {
   }
 
   const url = new URL('https://www.instagram.com/oauth/authorize')
+  url.searchParams.set('force_reauth', 'true')
   url.searchParams.set('enable_fb_login', '0')
-  url.searchParams.set('force_authentication', '1')
   url.searchParams.set('client_id', params.clientId)
   url.searchParams.set('redirect_uri', params.redirectUri)
   url.searchParams.set('response_type', 'code')

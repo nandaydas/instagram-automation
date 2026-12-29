@@ -71,8 +71,7 @@ export function LoginPage() {
           </div>
           <CardTitle className="text-lg text-white">Sign in to SocialFlow</CardTitle>
           <CardDescription>
-            Use your Google account to access your workspaces, then connect one or
-            more Instagram Professional accounts inside.
+            Sign in with Google to manage your Instagram automations.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -96,11 +95,6 @@ export function LoginPage() {
             )}
             <span>{submitting ? 'Redirecting to Google...' : 'Continue with Google'}</span>
           </Button>
-
-          <p className="text-center text-[11px] text-zinc-500">
-            Multi-tenant workspaces are isolated by Supabase Auth &amp; Row Level
-            Security.
-          </p>
         </CardContent>
       </Card>
     </div>

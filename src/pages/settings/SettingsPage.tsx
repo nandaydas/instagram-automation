@@ -194,8 +194,7 @@ export function SettingsPage() {
         <CardHeader>
           <CardTitle>Workspace Members</CardTitle>
           <CardDescription>
-            Role-based access enforced in PostgreSQL RLS (owner, admin, editor,
-            viewer).
+            Manage who has access to this workspace and their permissions.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

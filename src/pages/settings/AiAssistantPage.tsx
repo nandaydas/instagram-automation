@@ -167,9 +167,7 @@ export function AiAssistantPage() {
       <div>
         <h1 className="text-xl font-semibold tracking-tight">AI Assistant</h1>
         <p className="text-xs text-muted-foreground">
-          Optional Google Gemini DM assistant powered securely through the{' '}
-          <code className="font-mono">ai-reply</code> Edge Function. Works cleanly
-          with deterministic FAQ fallbacks even if no Gemini key is set.
+          Configure automated AI replies, tone, and business FAQs for your DMs.
         </p>
       </div>
 
@@ -179,7 +177,7 @@ export function AiAssistantPage() {
           <CardHeader>
             <CardTitle>Assistant Configuration</CardTitle>
             <CardDescription>
-              Control tone, Gemini model, custom instructions, and fallback replies.
+              Customize tone, model, instructions, and default fallback message.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -287,7 +285,7 @@ export function AiAssistantPage() {
                     Provider: {testResult.provider}
                   </Badge>
                   {!testResult.aiConfigured ? (
-                    <Badge variant="outline">GEMINI_API_KEY not set (fallback)</Badge>
+                    <Badge variant="outline">Using FAQ fallback</Badge>
                   ) : null}
                 </div>
                 <p className="whitespace-pre-wrap">{testResult.replyText}</p>
@@ -302,8 +300,7 @@ export function AiAssistantPage() {
         <CardHeader>
           <CardTitle>Business Knowledge &amp; FAQs</CardTitle>
           <CardDescription>
-            Entries here are injected into AI prompts and used for deterministic FAQ
-            matching.
+            Add product details, policies, and FAQs used when replying to DMs.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

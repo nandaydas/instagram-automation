@@ -25,7 +25,6 @@ import {
   PanelLeftOpen,
   Plus,
   Settings,
-  ShieldCheck,
   Users,
   X,
   Zap,
@@ -414,7 +413,7 @@ export function AppShell() {
               </a>
             </div>
 
-            <div className="flex items-center justify-between px-1 text-[11px] text-zinc-500">
+            <div className="flex items-center gap-4 px-1 text-[11px] text-zinc-500">
               <Link
                 to="/privacy"
                 className="transition-colors hover:text-zinc-300"
@@ -427,10 +426,6 @@ export function AppShell() {
               >
                 Data Deletion
               </Link>
-              <span className="inline-flex items-center gap-1 text-emerald-400/90">
-                <ShieldCheck className="h-3 w-3" />
-                Meta API
-              </span>
             </div>
           </div>
         ) : (

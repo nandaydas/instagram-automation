@@ -967,6 +967,89 @@ Deno.serve(async (req) => {
         return jsonResponse({ account: updated })
       }
 
+      case 'delete': {
+        await requireWorkspaceRole(admin, workspaceId, userId, ['owner', 'admin'])
+        const accountId = String(body.accountId ?? '')
+        if (!accountId) return errorResponse('accountId is required', 400)
+
+        const { data: account } = await admin
+          .from('instagram_accounts')
+          .select('id, username, workspace_id')
+          .eq('id', accountId)
+          .eq('workspace_id', workspaceId)
+          .maybeSingle()
+
+        if (!account) return errorResponse('Instagram account not found', 404)
+
+        await admin
+          .from('instagram_account_secrets')
+          .delete()
+          .eq('instagram_account_id', accountId)
+
+        const { error: delErr } = await admin
+          .from('instagram_accounts')
+          .delete()
+          .eq('id', accountId)
+          .eq('workspace_id', workspaceId)
+
+        if (delErr) throw new Error(delErr.message)
+
+        const { count: remainingAccounts } = await admin
+          .from('instagram_accounts')
+          .select('id', { count: 'exact', head: true })
+          .eq('workspace_id', workspaceId)
+
+        let deletedWorkspace = false
+
+        if ((remainingAccounts ?? 0) === 0) {
+          const { data: workspace } = await admin
+            .from('workspaces')
+            .select('id, name, owner_id')
+            .eq('id', workspaceId)
+            .maybeSingle()
+
+          const { count: userWorkspaceCount } = await admin
+            .from('workspace_members')
+            .select('id', { count: 'exact', head: true })
+            .eq('user_id', userId)
+
+          if (
+            workspace &&
+            workspace.owner_id === userId &&
+            (userWorkspaceCount ?? 0) > 1
+          ) {
+            const { error: wsDelErr } = await admin
+              .from('workspaces')
+              .delete()
+              .eq('id', workspaceId)
+            if (wsDelErr) throw new Error(wsDelErr.message)
+            deletedWorkspace = true
+          } else if (workspace && workspace.name === `@${account.username}`) {
+            await admin
+              .from('workspaces')
+              .update({ name: 'Default Workspace' })
+              .eq('id', workspaceId)
+          }
+        }
+
+        if (!deletedWorkspace) {
+          await admin.from('audit_logs').insert({
+            workspace_id: workspaceId,
+            actor_user_id: userId,
+            action: 'instagram_account.deleted',
+            resource_type: 'instagram_account',
+            resource_id: accountId,
+            metadata: { username: account.username },
+          })
+        }
+
+        return jsonResponse({
+          deleted: true,
+          deletedWorkspace,
+          accountId,
+        })
+      }
+
       default:
         return errorResponse(`Unsupported action: ${action}`, 400)
     }

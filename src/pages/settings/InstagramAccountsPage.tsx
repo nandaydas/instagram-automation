@@ -5,36 +5,41 @@ import {
   ExternalLink,
   Instagram,
   RefreshCw,
-  ShieldCheck,
+  Trash2,
   Unplug,
 } from 'lucide-react'
 import { useWorkspace } from '@/app/providers/WorkspaceProvider'
 import { formatRelativeTime, safeErrorMessage } from '@/lib/utils'
 import {
+  deleteInstagramAccount,
   disconnectInstagramAccount,
   listInstagramAccounts,
   refreshInstagramToken,
   startInstagramOAuth,
   syncInstagramAccount,
 } from '@/modules/instagram/instagramService'
+import type { InstagramAccount } from '@/types/domain'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { useToast } from '@/components/ui/toaster'
 
 export function InstagramAccountsPage() {
-  const { activeWorkspace, canAdmin } = useWorkspace()
+  const { activeWorkspace, canAdmin, refreshWorkspaces } = useWorkspace()
   const qc = useQueryClient()
   const { toast } = useToast()
   const [busyId, setBusyId] = React.useState<string | null>(null)
   const [connecting, setConnecting] = React.useState(false)
+  const [accountToDelete, setAccountToDelete] =
+    React.useState<InstagramAccount | null>(null)
 
   const accountsQuery = useQuery({
     queryKey: ['instagram-accounts', activeWorkspace?.id],
@@ -81,6 +86,33 @@ export function InstagramAccountsPage() {
     }
   }
 
+  const handleConfirmDelete = async () => {
+    if (!activeWorkspace || !accountToDelete) return
+    const target = accountToDelete
+    setBusyId(target.id)
+    try {
+      await deleteInstagramAccount(activeWorkspace.id, target.id)
+      setAccountToDelete(null)
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['instagram-accounts'] }),
+        qc.invalidateQueries({ queryKey: ['automations'] }),
+        qc.invalidateQueries({ queryKey: ['analytics'] }),
+        qc.invalidateQueries({ queryKey: ['conversations'] }),
+        qc.invalidateQueries({ queryKey: ['contacts'] }),
+        refreshWorkspaces(),
+      ])
+      toast({ title: `Deleted @${target.username}`, variant: 'success' })
+    } catch (err) {
+      toast({
+        title: 'Delete failed',
+        description: safeErrorMessage(err),
+        variant: 'error',
+      })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -89,8 +121,7 @@ export function InstagramAccountsPage() {
             Instagram Accounts
           </h1>
           <p className="text-xs text-muted-foreground">
-            Connect Business or Creator accounts via the official Meta Instagram
-            Login API.
+            Connect and manage your Instagram Business or Creator accounts.
           </p>
         </div>
         {canAdmin ? (
@@ -102,29 +133,11 @@ export function InstagramAccountsPage() {
         ) : null}
       </div>
 
-      {/* Official API Notice */}
-      <Card>
-        <CardHeader className="pb-3">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 text-emerald-600" />
-            <CardTitle>Official Meta Unified &amp; Instagram Login Integration</CardTitle>
-          </div>
-          <CardDescription>
-            Authorized scopes:{' '}
-            <code className="font-mono">instagram_basic</code>,{' '}
-            <code className="font-mono">instagram_manage_comments</code>,{' '}
-            <code className="font-mono">instagram_manage_messages</code>.
-            Tokens are encrypted server-side with AES-256-GCM and never exposed to
-            the browser.
-          </CardDescription>
-        </CardHeader>
-      </Card>
-
       {accounts.length === 0 ? (
         <EmptyState
           icon={Instagram}
           title="No Instagram accounts connected"
-          description="Connect an Instagram Professional account using official Meta OAuth to start automating comments and DMs."
+          description="Connect an Instagram Professional account to start automating comments and DMs."
           action={
             canAdmin ? (
               <Button size="sm" onClick={handleConnect} disabled={connecting}>
@@ -187,7 +200,7 @@ export function InstagramAccountsPage() {
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={isBusy}
+                        disabled={isBusy || acc.status === 'disconnected'}
                         onClick={() =>
                           handleAction(
                             acc.id,
@@ -235,7 +248,18 @@ export function InstagramAccountsPage() {
                           <Unplug className="h-3.5 w-3.5 text-destructive" />
                           Disconnect
                         </Button>
-                      ) : null}
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          disabled={isBusy}
+                          onClick={() => setAccountToDelete(acc)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Delete
+                        </Button>
+                      )}
                     </div>
                   ) : null}
                 </CardContent>
@@ -244,6 +268,48 @@ export function InstagramAccountsPage() {
           })}
         </div>
       )}
+
+      <Dialog
+        open={Boolean(accountToDelete)}
+        onOpenChange={(open) => {
+          if (!open && busyId !== accountToDelete?.id) {
+            setAccountToDelete(null)
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Delete @{accountToDelete?.username}?
+            </DialogTitle>
+            <DialogDescription>
+              This permanently removes this Instagram account along with its
+              automations, contacts, and conversation history from this
+              workspace. If this workspace has no other accounts, it will also
+              be cleaned up.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={Boolean(busyId)}
+              onClick={() => setAccountToDelete(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              variant="destructive"
+              disabled={Boolean(busyId)}
+              onClick={handleConfirmDelete}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {busyId ? 'Deleting...' : 'Delete Permanently'}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
