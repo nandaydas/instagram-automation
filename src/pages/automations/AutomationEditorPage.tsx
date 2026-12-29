@@ -43,6 +43,7 @@ import {
   syncRecentComments,
   type CommentSyncResult,
 } from '@/modules/instagram/instagramService'
+import { ConnectInstagramButton } from '@/components/instagram/ConnectInstagramButton'
 import type { LinkDisplayStyle, MatchMode, TriggerType } from '@/types/domain'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -167,7 +168,11 @@ export function AutomationEditorPage() {
     enabled: Boolean(activeWorkspace?.id && automationId),
   })
 
-  const accounts = accountsQuery.data ?? []
+  const allAccounts = accountsQuery.data ?? []
+  const connectedAccounts = allAccounts.filter(
+    (a) => a.status !== 'disconnected',
+  )
+  const accounts = isEditing ? allAccounts : connectedAccounts
   const editing = automationQuery.data ?? null
 
   const form = useForm<AutomationFormValues>({
@@ -481,11 +486,7 @@ export function AutomationEditorPage() {
         icon={Instagram}
         title="Connect an Instagram account first"
         description="You need at least one connected Instagram Professional account before creating an automation."
-        action={
-          <Button size="sm" asChild>
-            <Link to="/accounts">Go to Instagram Accounts</Link>
-          </Button>
-        }
+        action={<ConnectInstagramButton size="sm" returnTo="/automations/new" />}
       />
     )
   }

@@ -172,7 +172,10 @@ export function AppShell() {
     setConnectingIg(true)
     setWsMenuOpen(false)
     try {
-      const authorizeUrl = await startInstagramOAuth(activeWorkspace.id)
+      const authorizeUrl = await startInstagramOAuth(
+        activeWorkspace.id,
+        location.pathname,
+      )
       window.location.href = authorizeUrl
     } catch (err) {
       toast({

@@ -53,7 +53,10 @@ export function InstagramAccountsPage() {
     if (!activeWorkspace) return
     setConnecting(true)
     try {
-      const authorizeUrl = await startInstagramOAuth(activeWorkspace.id)
+      const authorizeUrl = await startInstagramOAuth(
+        activeWorkspace.id,
+        '/accounts',
+      )
       window.location.href = authorizeUrl
     } catch (err) {
       toast({

@@ -3,7 +3,10 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Loader2, AlertCircle } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useWorkspace } from '@/app/providers/WorkspaceProvider'
-import { exchangeInstagramOAuthCode } from '@/modules/instagram/instagramService'
+import {
+  consumeInstagramOAuthReturnPath,
+  exchangeInstagramOAuthCode,
+} from '@/modules/instagram/instagramService'
 import { safeErrorMessage } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -47,7 +50,7 @@ export function InstagramOAuthCallbackPage() {
           title: `Connected @${account.username}`,
           variant: 'success',
         })
-        navigate('/accounts', { replace: true })
+        navigate(consumeInstagramOAuthReturnPath('/accounts'), { replace: true })
       })
       .catch((err) => {
         setError(safeErrorMessage(err))

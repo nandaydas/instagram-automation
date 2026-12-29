@@ -35,6 +35,7 @@ import {
   type CommentSyncResult,
   type InstagramMediaItem,
 } from '@/modules/instagram/instagramService'
+import { ConnectInstagramButton } from '@/components/instagram/ConnectInstagramButton'
 import type { Automation, TriggerType } from '@/types/domain'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -131,7 +132,9 @@ export function AutomationsPage() {
   const quota = quotaQuery.data
   const quotaReached = Boolean(quota && quota.dms_sent >= quota.dm_limit)
 
-  const accounts = accountsQuery.data ?? []
+  const accounts = (accountsQuery.data ?? []).filter(
+    (a) => a.status !== 'disconnected',
+  )
   const primaryAccountId = accounts[0]?.id
 
   const mediaQuery = useQuery({
@@ -395,9 +398,10 @@ export function AutomationsPage() {
               }
               action={
                 accounts.length === 0 ? (
-                  <Button size="sm" variant="outline" asChild>
-                    <Link to="/accounts">Go to Instagram Accounts</Link>
-                  </Button>
+                  <ConnectInstagramButton
+                    size="sm"
+                    returnTo="/automations/new"
+                  />
                 ) : allAutomations.length === 0 && canEdit ? (
                   <Button size="sm" asChild>
                     <Link to="/automations/new">

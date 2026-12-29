@@ -42,7 +42,32 @@ export async function listInstagramAccounts(
   return (data ?? []) as InstagramAccount[]
 }
 
-export async function startInstagramOAuth(workspaceId: string): Promise<string> {
+const OAUTH_RETURN_KEY = 'socialflow.oauthReturnTo'
+
+export function setInstagramOAuthReturnPath(path?: string) {
+  if (typeof window === 'undefined' || !path) return
+  if (path.startsWith('/') && !path.startsWith('/oauth')) {
+    window.sessionStorage.setItem(OAUTH_RETURN_KEY, path)
+  }
+}
+
+export function consumeInstagramOAuthReturnPath(fallback = '/accounts'): string {
+  if (typeof window === 'undefined') return fallback
+  const saved = window.sessionStorage.getItem(OAUTH_RETURN_KEY)
+  window.sessionStorage.removeItem(OAUTH_RETURN_KEY)
+  if (saved && saved.startsWith('/') && !saved.startsWith('/oauth')) {
+    return saved
+  }
+  return fallback
+}
+
+export async function startInstagramOAuth(
+  workspaceId: string,
+  returnTo?: string,
+): Promise<string> {
+  if (returnTo) {
+    setInstagramOAuthReturnPath(returnTo)
+  }
   const redirectUri = `${env.appUrl}/oauth/instagram/callback`
   const res = await invokeOAuthFunction<{ authorizeUrl: string }>({
     action: 'start',
