@@ -130,7 +130,13 @@ export async function exchangeForLongLivedToken(params: {
   const res = await fetch(url.toString())
   const data = await res.json()
   if (!res.ok || !data.access_token) {
-    throw new Error(data.error?.message ?? 'Long-lived token exchange failed')
+    const rawMsg = String(data.error?.message ?? 'Long-lived token exchange failed')
+    if (rawMsg.toLowerCase().includes('unsupported request')) {
+      throw new Error(
+        'Instagram rejected this account ("Unsupported request - method type: get"). Ensure the Instagram account is a Business or Creator account (not Personal), and until Meta App Review is approved, add it as an Instagram Tester in the Meta App Dashboard and accept the invite in Instagram.',
+      )
+    }
+    throw new Error(rawMsg)
   }
   return {
     access_token: String(data.access_token),
@@ -304,7 +310,13 @@ export async function fetchInstagramProfile(
   const res = await fetch(url.toString())
   const data = await res.json()
   if (!res.ok || !data.username) {
-    throw new Error(data.error?.message ?? 'Failed to fetch Instagram profile')
+    const rawMsg = String(data.error?.message ?? 'Failed to fetch Instagram profile')
+    if (rawMsg.toLowerCase().includes('unsupported request')) {
+      throw new Error(
+        'Instagram rejected profile access ("Unsupported request - method type: get"). Ensure the Instagram account is a Business or Creator account (not Personal), and until Meta App Review is approved, add it as an Instagram Tester in the Meta App Dashboard and accept the invite in Instagram.',
+      )
+    }
+    throw new Error(rawMsg)
   }
   return data as InstagramProfileInfo
 }
